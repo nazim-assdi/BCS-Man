@@ -35,6 +35,7 @@ function startLocalServer() {
   serverProcess = fork(serverFile, [], {
     cwd: app.getPath('userData'),
     execPath: process.execPath,
+    execArgv: [],
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
