@@ -185,7 +185,7 @@ export default function App() {
         setDailyUpdates((prev) => {
           const seen = new Set(prev.map((u) => u.titleBn.trim()));
           const fresh = incoming.filter((u) => !seen.has(u.titleBn.trim()));
-          return fresh.length > 0 ? [...fresh, ...prev].filter((job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()) : prev.filter((job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso());
+          return fresh.length > 0 ? [...fresh, ...prev] : prev;
         });
       }
 
@@ -194,7 +194,9 @@ export default function App() {
         setJobCirculars((prev) => {
           const seen = new Set(prev.map((j) => j.circularUrl || j.id));
           const fresh = incoming.filter((j) => !seen.has(j.circularUrl || j.id));
-          return fresh.length > 0 ? [...fresh, ...prev] : prev;
+          return (fresh.length > 0 ? [...fresh, ...prev] : prev).filter(
+            (job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()
+          );
         });
       }
     }
