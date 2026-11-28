@@ -32,6 +32,7 @@ const EDUCATION_LEVELS: Array<EducationLevel | 'All'> = [
   'Graduate',
   'HSC',
   'SSC / Diploma',
+  'Not specified',
 ];
 const CATEGORIES: Array<JobCategory | 'All'> = [
   'All',
@@ -41,6 +42,7 @@ const CATEGORIES: Array<JobCategory | 'All'> = [
   'Education',
   'Technical & Health',
   'Defence & Law',
+  'Other Govt',
 ];
 
 export function JobCircularsView({
