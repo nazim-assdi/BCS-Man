@@ -17,7 +17,17 @@ const LOCAL_PDFS = [
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(APP_SHELL);
+    const shellResponse = await fetch('/index.html');
+    if (shellResponse.ok) {
+      const html = await shellResponse.clone().text();
+      await cache.put('/index.html', shellResponse);
+      await cache.put('/', new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+      const assets = [...html.matchAll(/(?:src|href)=["']([^"']+\\.(?:js|css)(?:\\?[^"']*)?)["']/g)]
+        .map((match) => new URL(match[1], self.location.origin).pathname);
+      await Promise.allSettled([...APP_SHELL, ...assets].map((url) => cache.add(url)));
+    } else {
+      await cache.addAll(APP_SHELL);
+    }
     await Promise.allSettled(LOCAL_PDFS.map((url) => cache.add(url)));
     await self.skipWaiting();
   })());
