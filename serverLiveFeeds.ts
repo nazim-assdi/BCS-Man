@@ -163,7 +163,7 @@ function normalizeBanglaDigits(value: string): string {
 
 function parseTeletalkDate(value: string): string | null {
   const text = normalizeBanglaDigits(value).trim();
-  const numeric = text.match(/(\\d{1,2})[\\/.\\-](\\d{1,2})[\\/.\\-](20\\d{2})/);
+  const numeric = text.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](20\d{2})/);
   if (numeric) {
     const day = Number(numeric[1]);
     const month = Number(numeric[2]);
@@ -173,7 +173,7 @@ function parseTeletalkDate(value: string): string | null {
       return date.toISOString().slice(0, 10);
     }
   }
-  const named = text.match(/(\\d{1,2})[\\s-]+([A-Za-z]{3,9})[\\s,-]+(20\\d{2})/);
+  const named = text.match(/(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s,-]+(20\d{2})/);
   if (named) {
     const months: Record<string, number> = {
       jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
@@ -194,7 +194,7 @@ function parseTeletalkDate(value: string): string | null {
 }
 
 function extractHtmlText(input: string): string {
-  return decodeHtmlEntities(input.replace(/<\\/(?:td|th|p|div|span|li)>/gi, ' '));
+  return decodeHtmlEntities(input.replace(/<\/(?:td|th|p|div|span|li)>/gi, ' '));
 }
 
 export async function fetchLiveGovtJobsFromWeb(sectorFocus?: string): Promise<JobCircularItem[]> {
@@ -208,18 +208,18 @@ export async function fetchLiveGovtJobsFromWeb(sectorFocus?: string): Promise<Jo
     });
     if (!response.ok) return [];
     const html = await response.text();
-    const rows = [...html.matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)];
+    const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
     const results: JobCircularItem[] = [];
 
     for (const rowMatch of rows) {
       const row = rowMatch[1];
-      const cells = [...row.matchAll(/<t[dh]\\b[^>]*>([\\s\\S]*?)<\\/t[dh]>/gi)]
+      const cells = [...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)]
         .map((cell) => extractHtmlText(cell[1]).trim())
         .filter(Boolean);
       if (cells.length < 2) continue;
 
-      const links = [...row.matchAll(/<a\\b[^>]*href\\s*=\\s*["']([^"'#]+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)]
+      const links = [...row.matchAll(/<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
         .map((match) => {
           try {
             const href = new URL(decodeHtmlEntities(match[1]), url);
@@ -235,7 +235,7 @@ export async function fetchLiveGovtJobsFromWeb(sectorFocus?: string): Promise<Jo
       if (links.length === 0) continue;
 
       const rowText = cells.join(' ');
-      const dateMatches = [...rowText.matchAll(/(?:\\d{1,2}[\\/.\\-]\\d{1,2}[\\/.\\-]20\\d{2}|\\d{1,2}[\\s-]+[A-Za-z]{3,9}[\\s,-]+20\\d{2}|[০-৯]{1,2}[\\/.\\-][০-৯]{1,2}[\\/.\\-]২০[০-৯]{2})/g)]
+      const dateMatches = [...rowText.matchAll(/(?:\d{1,2}[\/.\-]\d{1,2}[\/.\-]20\d{2}|\d{1,2}[\s-]+[A-Za-z]{3,9}[\s,-]+20\d{2}|[০-৯]{1,2}[\/.\-][০-৯]{1,2}[\/.\-]২০[০-৯]{2})/g)]
         .map((match) => parseTeletalkDate(match[0]))
         .filter((date): date is string => Boolean(date));
       const uniqueDates = [...new Set(dateMatches)].sort();
@@ -243,7 +243,7 @@ export async function fetchLiveGovtJobsFromWeb(sectorFocus?: string): Promise<Jo
       const applicationStartDate = uniqueDates.length > 1 ? uniqueDates[0] : undefined;
       if (!deadlineDate || deadlineDate < today) continue;
 
-      const organization = cells.find((cell) => !/^\\d+$/.test(cell) && !parseTeletalkDate(cell)) || links[0].label || 'সরকারি প্রতিষ্ঠান';
+      const organization = cells.find((cell) => !/^\d+$/.test(cell) && !parseTeletalkDate(cell)) || links[0].label || 'সরকারি প্রতিষ্ঠান';
       const applyUrl = links[0].href.toString();
       const hostSlug = links[0].href.hostname.split('.')[0];
       const statusText = /closing|last date|শেষ/i.test(rowText) ? 'Closing Soon' : 'New Live';
