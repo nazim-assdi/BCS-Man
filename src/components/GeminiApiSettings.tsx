@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { apiFetch, getApiBaseUrl, setApiBaseUrl } from '../utils/apiClient';
 import { Eye, EyeOff, KeyRound, Loader2, ShieldCheck, Trash2, X } from 'lucide-react';
 
 interface GeminiApiSettingsProps {
@@ -28,7 +30,7 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
     setChecking(true);
     setError(null);
     setNotice(null);
-    fetch('/api/settings/gemini-key', { credentials: 'same-origin', cache: 'no-store' })
+    apiFetch('/api/settings/gemini-key', { credentials: 'same-origin', cache: 'no-store' })
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Connection status unavailable.');
@@ -62,7 +64,7 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
     setError(null);
     setNotice(null);
     try {
-      const response = await fetch('/api/settings/gemini-key', {
+      const response = await apiFetch('/api/settings/gemini-key', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -88,7 +90,7 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
     setError(null);
     setNotice(null);
     try {
-      const response = await fetch('/api/settings/gemini-key', {
+      const response = await apiFetch('/api/settings/gemini-key', {
         method: 'DELETE',
         credentials: 'same-origin',
       });
