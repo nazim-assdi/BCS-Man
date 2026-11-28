@@ -36,7 +36,7 @@ jobs:
       - name: Bundle local API server
         run: npm run desktop:bundle
       - name: Build Windows installer
-        run: npx electron-builder --win nsis --x64
+        run: npx electron-builder --win nsis --x64 --publish never
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
