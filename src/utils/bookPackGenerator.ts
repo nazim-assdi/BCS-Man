@@ -92,7 +92,9 @@ export async function buildOfflineBookPack(
     const count = Math.min(20, 500 - questions.length);
     const start = (Math.floor(questions.length / 20) * 11000) % sourceText.length;
     const raw = sourceText.slice(start, start + 14000);
-    const context = raw + (raw.length < 14000 ? sourceText.slice(0, 14000 - raw.length) : '');
+    const context = sourceText.length <= 14000
+      ? sourceText
+      : raw + (raw.length < 14000 ? sourceText.slice(0, 14000 - raw.length) : '');
     const response = await fetch('/api/gemini/generate-book-pack', {
       method: 'POST',
       credentials: 'same-origin',
