@@ -567,6 +567,102 @@ async function startServer() {
     }
   });
 
+  // Generate source-grounded MCQs in incremental batches from the text extracted from each bundled PDF.
+  app.post('/api/gemini/generate-book-pack', async (req, res) => {
+    try {
+      const { mode, count, pdfTitle, subjectName, sourceText, existingQuestions } = req.body as {
+        mode?: 'quiz' | 'mock';
+        count?: number;
+        pdfTitle?: string;
+        subjectName?: string;
+        sourceText?: string;
+        existingQuestions?: string[];
+      };
+      if (mode !== 'quiz' && mode !== 'mock') {
+        res.status(400).json({ error: 'A valid question pack mode is required.' });
+        return;
+      }
+      if (typeof sourceText !== 'string' || sourceText.trim().length < 350) {
+        res.status(400).json({ error: 'The extracted PDF text is too short to create reliable questions.' });
+        return;
+      }
+      const targetCount = Math.min(20, Math.max(1, Number(count) || 20));
+      const source = sourceText.trim().slice(0, 16000);
+      const exclusions = Array.isArray(existingQuestions)
+        ? existingQuestions.filter((item): item is string => typeof item === 'string').slice(-100)
+        : [];
+      const modeInstruction = mode === 'mock'
+        ? 'Create a balanced mock-exam set with mixed difficulty and broad coverage of the supplied pages.'
+        : 'Create focused learning-quiz questions testing definitions, facts, comparisons, and examples from the supplied pages.';
+      const prompt = [
+        'Book: ' + (pdfTitle || 'Study book'),
+        'Subject: ' + (subjectName || 'General'),
+        'Task: Generate up to ' + targetCount + ' distinct Bangla/English MCQs.',
+        modeInstruction,
+        'SOURCE TEXT (the only permitted factual source):',
+        source,
+        exclusions.length ? 'Do not repeat these existing question stems:\n- ' + exclusions.join('\n- ') : '',
+        'Rules: use only facts explicitly supported by the supplied source text; do not add outside facts or invent dates, statistics, quotations, or page references. Each question must have exactly four distinct plausible options, one unambiguously correct answer, a 0-based correctIndex, and a short explanation tied to the source. Avoid paraphrased duplicates. Return fewer questions rather than guessing if the source does not support enough distinct items.',
+      ].filter(Boolean).join('\n\n');
+
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction: 'You are a careful Bangladesh competitive-exam question setter. Accuracy and source fidelity are more important than reaching the requested count. Never hallucinate. Return JSON only.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    subject: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['subject', 'question', 'options', 'correctIndex', 'explanation'],
+                },
+              },
+            },
+            required: ['questions'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{"questions":[]}').trim()) as {
+        questions?: Array<Record<string, unknown>>;
+      };
+      const questions = (Array.isArray(parsed.questions) ? parsed.questions : [])
+        .filter((item) => {
+          const question = typeof item.question === 'string' ? item.question.trim() : '';
+          const options = Array.isArray(item.options) ? item.options.map((value) => String(value).trim()) : [];
+          const correctIndex = Number(item.correctIndex);
+          return Boolean(question) && options.length === 4 && options.every(Boolean) &&
+            new Set(options.map((option) => option.toLocaleLowerCase())).size === 4 &&
+            Number.isInteger(correctIndex) && correctIndex >= 0 && correctIndex < 4 &&
+            typeof item.explanation === 'string' && item.explanation.trim().length > 0;
+        })
+        .slice(0, targetCount)
+        .map((item, index) => ({
+          id: 'book-' + mode + '-' + Date.now() + '-' + index,
+          subject: typeof item.subject === 'string' ? item.subject : (subjectName || 'General'),
+          question: String(item.question).trim(),
+          options: (item.options as string[]).map((value) => String(value).trim()),
+          correctIndex: Number(item.correctIndex),
+          explanation: String(item.explanation).trim(),
+        }));
+      res.json({ questions, requested: targetCount, returned: questions.length, sourceBased: true });
+    } catch (err) {
+      const { status, message } = extractErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
   // 6. AI Unlimited Mock & Subject/PDF Quiz Generator (10th-46th BCS, Primary, NTRCA, Bank, PDF Chapters)
   app.post('/api/gemini/generate-quiz', async (req, res) => {
     try {
