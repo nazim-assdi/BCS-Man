@@ -17,7 +17,7 @@ import {
 } from './bcsEngine';
 import { BCS_CORE_SUBJECTS, INITIAL_DAILY_UPDATES, INITIAL_JOB_CIRCULARS, PREVIOUS_YEARS_QB } from '../data/bcsData';
 import { ALL_SUBJECT_PDFS } from '../data/bcsPdfData';
-import { inferJobDetailsFromTitle, parseRssXmlToEntries } from '../../serverLiveFeeds';
+import { parseRssXmlToEntries } from '../../serverLiveFeeds';
 import type { ExamQuestion, JobCircularItem } from '../types/bcs';
 
 test('toBanglaDigits converts ASCII numbers into Bangla Unicode digits', () => {
@@ -191,7 +191,7 @@ test('filterDailyUpdates supports Daily Education category, syllabus tags, and b
   assert.equal(bookmarkedEconomy[0].id, 'du-2026-11-27-1');
 });
 
-test('all seeded daily updates & job circulars include clickable official links and RSS parser decodes BD feeds', () => {
+test('seeded archives link to sources and RSS parser skips undated headlines instead of guessing dates', () => {
   for (const item of INITIAL_DAILY_UPDATES) {
     assert.ok(
       item.sourceUrl || (item.groundingSources && item.groundingSources.length > 0),
@@ -222,10 +222,9 @@ test('all seeded daily updates & job circulars include clickable official links 
   assert.equal(parsed[0].pubDateIso, '2026-11-26');
   assert.equal(parsed[0].sourceName, 'Prothom Alo');
 
-  const bankMeta = inferJobDetailsFromTitle('বাংলাদেশ ব্যাংক অফিসার নিয়োগ বিজ্ঞপ্তি');
-  assert.equal(bankMeta.category, 'Bank');
-  assert.ok(bankMeta.salaryScale.includes('২২,০০০–৫৩,০৬০'));
-  assert.equal(bankMeta.applyUrl, 'https://erecruitment.bb.org.bd');
+  const undatedXml = `<rss><channel><item><title>Undated headline</title><link>https://example.com/story</link></item></channel></rss>`;
+  assert.equal(parseRssXmlToEntries(undatedXml, 5).length, 0);
+
 });
 
 test('PDF library solved archive helpers merge, match exam tracks, and export study sheet cleanly', () => {
