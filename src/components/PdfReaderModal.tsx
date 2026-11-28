@@ -25,6 +25,7 @@ import {
   getArchiveQuestionsForPdf,
 } from '../utils/bcsEngine';
 import { PdfCanvasViewer } from './PdfCanvasViewer';
+import { OfflineBookPacks } from './OfflineBookPacks';
 
 export type PdfReaderTab = 'pdf' | 'notes' | 'archive' | 'quiz';
 
@@ -497,6 +498,7 @@ export function PdfReaderModal({
 
           {activeTab === 'quiz' && (
             <div className="space-y-5">
+              <OfflineBookPacks pdf={pdf} onMcqAttempted={onMcqAttempted} onRecordMistake={onRecordMistake} />
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
                 <div>
                   <p className="font-bangla text-sm font-bold text-slate-900 dark:text-white">
