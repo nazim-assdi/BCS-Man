@@ -16,6 +16,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+const isDesktop = process.env.BCS_DESKTOP === 'true';
 const GEMINI_COOKIE = 'bcsman_gemini_key';
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
@@ -52,21 +53,39 @@ function getGeminiClient(req: express.Request): GoogleGenAI {
   });
 }
 
-function setGeminiCookie(res: express.Response, apiKey: string): void {
+function isNativeAppOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    return parsed.hostname === 'localhost' &&
+      ['capacitor:', 'https:', 'http:'].includes(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
+
+function setGeminiCookie(res: express.Response, apiKey: string, req: express.Request): void {
+  const nativeApp = isNativeAppOrigin(req.get('origin') || '');
   const attributes = [
     GEMINI_COOKIE + '=' + encodeURIComponent(apiKey),
     'Path=/api',
     'HttpOnly',
-    'SameSite=Strict',
+    'SameSite=' + (nativeApp ? 'None' : 'Strict'),
     'Max-Age=' + COOKIE_MAX_AGE_SECONDS,
   ];
-  if (isProduction) attributes.push('Secure');
+  if (isProduction && !isDesktop) attributes.push('Secure');
   res.setHeader('Set-Cookie', attributes.join('; '));
 }
 
-function clearGeminiCookie(res: express.Response): void {
-  const attributes = [GEMINI_COOKIE + '=', 'Path=/api', 'HttpOnly', 'SameSite=Strict', 'Max-Age=0'];
-  if (isProduction) attributes.push('Secure');
+function clearGeminiCookie(res: express.Response, req: express.Request): void {
+  const nativeApp = isNativeAppOrigin(req.get('origin') || '');
+  const attributes = [
+    GEMINI_COOKIE + '=',
+    'Path=/api',
+    'HttpOnly',
+    'SameSite=' + (nativeApp ? 'None' : 'Strict'),
+    'Max-Age=0',
+  ];
+  if (isProduction && !isDesktop) attributes.push('Secure');
   res.setHeader('Set-Cookie', attributes.join('; '));
 }
 
@@ -74,7 +93,7 @@ function isSameOriginRequest(req: express.Request): boolean {
   const origin = req.get('origin');
   if (!origin) return true;
   try {
-    return new URL(origin).host === req.get('host');
+    return new URL(origin).host === req.get('host') || isNativeAppOrigin(origin);
   } catch {
     return false;
   }
@@ -151,6 +170,29 @@ function isOfficialJobUrl(value: string): boolean {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
+  app.use('/api', (req, res, next) => {
+    const origin = req.get('origin');
+    if (origin) {
+      let allowed = false;
+      try {
+        allowed = new URL(origin).host === req.get('host') || isNativeAppOrigin(origin);
+      } catch {
+        allowed = false;
+      }
+      if (allowed) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+        res.setHeader('Vary', 'Origin');
+      }
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (req, res) => {
     res.json({ ok: true, hasGeminiKey: Boolean(requestGeminiApiKey(req)) });
@@ -186,7 +228,7 @@ async function startServer() {
         model: 'gemini-4-hydrogen',
         contents: 'Reply with exactly: OK',
       });
-      setGeminiCookie(res, apiKey);
+      setGeminiCookie(res, apiKey, req);
       res.json({ connected: true, saved: true, message: 'Gemini API connected. Your key is hidden and saved in a secure browser cookie.' });
     } catch (err) {
       const { status } = extractErrorMessage(err);
@@ -205,7 +247,7 @@ async function startServer() {
       res.status(403).json({ error: 'Cross-origin key changes are not allowed.' });
       return;
     }
-    clearGeminiCookie(res);
+    clearGeminiCookie(res, req);
     res.json({ connected: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY') });
   });
 
@@ -999,15 +1041,16 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
+    const distDir = process.env.BCS_DIST_DIR || path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BCS Man server running at http://0.0.0.0:${PORT}`);
+  const listenHost = isDesktop ? '127.0.0.1' : '0.0.0.0';
+  app.listen(PORT, listenHost, () => {
+    console.log(`BCS Man server running at http://${listenHost}:${PORT}`);
   });
 }
 
