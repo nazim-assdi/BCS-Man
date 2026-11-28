@@ -39,6 +39,7 @@ export function SubjectAiTutor({ subject }: SubjectAiTutorProps) {
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const speechSessionRef = useRef(0);
 
   const messages = threadsBySubject[subject.id] ?? [];
 
@@ -64,16 +65,47 @@ export function SubjectAiTutor({ subject }: SubjectAiTutorProps) {
   const speakText = (text: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = voiceLang;
-    utterance.rate = 1.0;
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-    window.speechSynthesis.speak(utterance);
+    speechSessionRef.current += 1;
+    const session = speechSessionRef.current;
+    const chunks = text.split(/(?<=[.!?।])\s+/).flatMap((sentence) => {
+      const clean = sentence.trim();
+      if (!clean) return [];
+      if (clean.length <= 170) return [clean];
+      const parts: string[] = [];
+      for (let index = 0; index < clean.length; index += 170) parts.push(clean.slice(index, index + 170));
+      return parts;
+    });
+    const voices = window.speechSynthesis.getVoices();
+    const preferred = voices.find((voice) => voice.lang.toLowerCase() === voiceLang.toLowerCase()) ||
+      voices.find((voice) => voice.lang.toLowerCase().startsWith(voiceLang.slice(0, 2).toLowerCase()));
+    let index = 0;
+    const speakNext = () => {
+      if (session !== speechSessionRef.current) return;
+      if (index >= chunks.length) {
+        setIsSpeaking(false);
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      utterance.lang = voiceLang;
+      utterance.rate = 0.94;
+      utterance.pitch = 1;
+      if (preferred) utterance.voice = preferred;
+      utterance.onstart = () => setIsSpeaking(true);
+      utterance.onend = () => {
+        if (session !== speechSessionRef.current) return;
+        index += 1;
+        speakNext();
+      };
+      utterance.onerror = () => {
+        if (session === speechSessionRef.current) setIsSpeaking(false);
+      };
+      window.speechSynthesis.speak(utterance);
+    };
+    if (chunks.length > 0) speakNext();
   };
 
   const stopSpeaking = () => {
+    speechSessionRef.current += 1;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
