@@ -33,6 +33,7 @@ import {
 } from '../utils/bcsEngine';
 import { PdfReaderModal, type PdfReaderTab } from './PdfReaderModal';
 import { OfficialStudySources } from './OfficialStudySources';
+import { BulkBookPackBuilder } from './BulkBookPackBuilder';
 
 interface PdfLibraryViewProps {
   savedPdfIds: string[];
@@ -197,6 +198,7 @@ export function PdfLibraryView({
 
   return (
     <div className="space-y-6">
+      <BulkBookPackBuilder />
       <OfficialStudySources />
       {/* Editorial Hero Split */}
       <section className="grid grid-cols-1 gap-6 overflow-hidden rounded-2xl border border-slate-200 bg-white lg:grid-cols-12 lg:items-stretch dark:border-slate-800 dark:bg-slate-900">
