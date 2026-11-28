@@ -1,0 +1,86 @@
+name: BCS Man Native Builds
+
+on:
+  push:
+    branches:
+      - feature/offline-library-daily-verification
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    name: Windows EXE installer
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check
+        run: npm run lint
+      - name: Run unit tests
+        run: npm test
+      - name: Build web assets
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ secrets.BCS_API_BASE_URL }}
+      - name: Bundle local API server
+        run: npm run desktop:bundle
+      - name: Build Windows installer
+        run: npx electron-builder --win nsis --x64
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BCS-Man-Windows-EXE
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  android-apk:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check
+        run: npm run lint
+      - name: Run unit tests
+        run: npm test
+      - name: Build Android web assets
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ secrets.BCS_API_BASE_URL }}
+      - name: Create Android project
+        run: npx cap add android
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk BCS-Man-Android.apk
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BCS-Man-Android-APK
+          path: BCS-Man-Android.apk
+          if-no-files-found: error
+          retention-days: 14
