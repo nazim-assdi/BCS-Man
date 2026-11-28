@@ -1,10 +1,11 @@
 import type { AppTab } from '../types/bcs';
-import { BookOpen, Briefcase, FileText, Home, Sparkles } from 'lucide-react';
+import { BookOpen, Briefcase, FileText, Home, KeyRound, Sparkles } from 'lucide-react';
 
 interface HeaderNavProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   onStartMockTest: () => void;
+  onOpenApiSettings: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: AppTab; label: string; mobileLabel: string; icon: typeof Home }> = [
@@ -15,7 +16,7 @@ const NAV_ITEMS: Array<{ id: AppTab; label: string; mobileLabel: string; icon: t
   { id: 'study-exam', label: 'Study & Exam', mobileLabel: 'Study', icon: BookOpen },
 ];
 
-export function HeaderNav({ activeTab, onSelectTab, onStartMockTest }: HeaderNavProps) {
+export function HeaderNav({ activeTab, onSelectTab, onStartMockTest, onOpenApiSettings }: HeaderNavProps) {
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95">
@@ -57,7 +58,17 @@ export function HeaderNav({ activeTab, onSelectTab, onStartMockTest }: HeaderNav
           </nav>
 
           {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenApiSettings}
+              title="Gemini API Settings"
+              aria-label="Gemini API Settings"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:text-emerald-300"
+            >
+              <KeyRound className="h-4 w-4" />
+              <span className="hidden lg:inline">API Key</span>
+            </button>
             <button
               type="button"
               onClick={onStartMockTest}
