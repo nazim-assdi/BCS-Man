@@ -106,7 +106,10 @@ export async function buildOfflineBookPack(
         pdfTitle: pdf.titleBn + ' — ' + pdf.titleEn,
         subjectName: pdf.subjectName,
         sourceText: context,
-        existingQuestions: questions.slice(-100).map((item) => item.question),
+        existingQuestions: [
+          ...(mode === 'quiz' ? pack.mockQuestions : pack.quizQuestions).slice(-100).map((item) => item.question),
+          ...questions.slice(-100).map((item) => item.question),
+        ],
       }),
     });
     const data = await response.json();
