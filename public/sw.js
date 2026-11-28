@@ -22,7 +22,7 @@ self.addEventListener('install', (event) => {
       const html = await shellResponse.clone().text();
       await cache.put('/index.html', shellResponse);
       await cache.put('/', new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
-      const assets = [...html.matchAll(/(?:src|href)=["']([^"']+\\.(?:js|css)(?:\\?[^"']*)?)["']/g)]
+      const assets = [...html.matchAll(/(?:src|href)=["']([^"']+\.(?:js|css)(?:\?[^"']*)?)["']/g)]
         .map((match) => new URL(match[1], self.location.origin).pathname);
       await Promise.allSettled([...APP_SHELL, ...assets].map((url) => cache.add(url)));
     } else {
