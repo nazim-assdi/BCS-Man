@@ -223,13 +223,14 @@ export async function fetchLiveGovtJobsFromWeb(sectorFocus?: string): Promise<Jo
         .map((match) => {
           try {
             const href = new URL(decodeHtmlEntities(match[1]), url);
+            if (href.protocol === 'http:') href.protocol = 'https:';
             return { href, label: extractHtmlText(match[2]).trim() };
           } catch {
             return null;
           }
         })
         .filter((item): item is { href: URL; label: string } =>
-          Boolean(item && item.href.protocol === 'https:' && item.href.hostname.endsWith('.teletalk.com.bd'))
+          Boolean(item && ['http:', 'https:'].includes(item.href.protocol) && item.href.hostname.endsWith('.teletalk.com.bd'))
         );
       if (links.length === 0) continue;
 
