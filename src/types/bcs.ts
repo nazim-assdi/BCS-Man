@@ -68,6 +68,7 @@ export interface JobCircularItem {
   qualification: string;
   ageLimit: string;
   publishedDate: string;
+  applicationStartDate?: string;
   deadlineDate: string; // YYYY-MM-DD
   circularStatus?: JobCircularStatus;
   category: JobCategory;
