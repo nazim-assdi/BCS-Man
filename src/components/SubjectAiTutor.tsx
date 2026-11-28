@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiClient';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, MicOff, Send, Volume2, VolumeX } from 'lucide-react';
 import type { BcsSubject } from '../types/bcs';
@@ -129,7 +130,7 @@ export function SubjectAiTutor({ subject }: SubjectAiTutorProps) {
       .join('\n');
 
     try {
-      const resp = await fetch('/api/gemini/subject-tutor', {
+      const resp = await apiFetch('/api/gemini/subject-tutor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
