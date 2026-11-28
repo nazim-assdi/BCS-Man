@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiClient';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -296,7 +297,7 @@ export function StudyExamView({
     setAiQuizError(null);
     const subjObj = BCS_CORE_SUBJECTS.find((s) => s.id === customSubjectId);
     try {
-      const resp = await fetch('/api/gemini/generate-quiz', {
+      const resp = await apiFetch('/api/gemini/generate-quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -386,7 +387,7 @@ export function StudyExamView({
     setRevisionQuiz(null);
     setRevisionAnswers({});
     try {
-      const resp = await fetch('/api/gemini/mistake-quiz', {
+      const resp = await apiFetch('/api/gemini/mistake-quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -427,7 +428,7 @@ export function StudyExamView({
     setDoubtError(null);
 
     try {
-      const resp = await fetch('/api/gemini/doubt-solver', {
+      const resp = await apiFetch('/api/gemini/doubt-solver', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
