@@ -2,6 +2,7 @@ import { apiFetch } from './apiClient';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PracticeMcq, SubjectPdfResource } from '../types/bcs';
+import { apiFetch } from './apiClient';
 import { readOfflineBookPack, saveOfflineBookPack, type OfflineBookQuestionPack } from './offlineBookPackStore';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -98,7 +99,6 @@ export async function buildOfflineBookPack(
       : raw + (raw.length < 14000 ? sourceText.slice(0, 14000 - raw.length) : '');
     const response = await apiFetch('/api/gemini/generate-book-pack', {
       method: 'POST',
-      credentials: 'same-origin',
       signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
