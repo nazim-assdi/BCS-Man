@@ -84,12 +84,14 @@ export function OfflineBookPacks({ pdf, onMcqAttempted, onRecordMistake }: Offli
   const [notice, setNotice] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [page, setPage] = useState(0);
+  const [mockSubmitted, setMockSubmitted] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoadingSaved(true);
     setAnswers({});
     setPage(0);
+    setMockSubmitted(false);
     setError(null);
     readOfflineBookPack(pdf.id)
       .then((saved) => {
@@ -153,7 +155,10 @@ export function OfflineBookPacks({ pdf, onMcqAttempted, onRecordMistake }: Offli
             pdfTitle: pdf.titleBn + ' — ' + pdf.titleEn,
             subjectName: pdf.subjectName,
             sourceText: context,
-            existingQuestions: current.slice(-100).map((item) => item.question),
+            existingQuestions: [
+              ...(targetMode === 'quiz' ? pack.mockQuestions : pack.quizQuestions).slice(-100).map((item) => item.question),
+              ...current.slice(-100).map((item) => item.question),
+            ],
           }),
         });
         const data = await response.json();
@@ -200,21 +205,45 @@ export function OfflineBookPacks({ pdf, onMcqAttempted, onRecordMistake }: Offli
   };
 
   const chooseAnswer = (question: PracticeMcq, optionIndex: number) => {
-    if (answers[question.id] !== undefined) return;
+    if (mockSubmitted || (mode === 'quiz' && answers[question.id] !== undefined)) return;
     setAnswers((previous) => ({ ...previous, [question.id]: optionIndex }));
-    const isCorrect = optionIndex === question.correctIndex;
-    onMcqAttempted?.(isCorrect);
-    if (!isCorrect) {
-      onRecordMistake?.({
-        question: question.question,
-        options: question.options,
-        correctIndex: question.correctIndex,
-        selectedIndex: optionIndex,
-        explanation: question.explanation,
-        subject: question.subject || pdf.subjectName,
-        source: 'Question Bank',
-      });
+    if (mode === 'quiz') {
+      const isCorrect = optionIndex === question.correctIndex;
+      onMcqAttempted?.(isCorrect);
+      if (!isCorrect) {
+        onRecordMistake?.({
+          question: question.question,
+          options: question.options,
+          correctIndex: question.correctIndex,
+          selectedIndex: optionIndex,
+          explanation: question.explanation,
+          subject: question.subject || pdf.subjectName,
+          source: 'Question Bank',
+        });
+      }
     }
+  };
+
+  const submitMock = () => {
+    if (mockSubmitted || mode !== 'mock') return;
+    for (const question of questions) {
+      const selected = answers[question.id];
+      if (selected === undefined) continue;
+      const isCorrect = selected === question.correctIndex;
+      onMcqAttempted?.(isCorrect);
+      if (!isCorrect) {
+        onRecordMistake?.({
+          question: question.question,
+          options: question.options,
+          correctIndex: question.correctIndex,
+          selectedIndex: selected,
+          explanation: question.explanation,
+          subject: question.subject || pdf.subjectName,
+          source: 'Mock Test',
+        });
+      }
+    }
+    setMockSubmitted(true);
   };
 
   return (
@@ -230,10 +259,10 @@ export function OfflineBookPacks({ pdf, onMcqAttempted, onRecordMistake }: Offli
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => { setMode('quiz'); setPage(0); setAnswers({}); }} className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${mode === 'quiz' ? 'bg-emerald-700 text-white' : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200'}`}>
+          <button type="button" onClick={() => { setMode('quiz'); setPage(0); setAnswers({}); setMockSubmitted(false); }} className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${mode === 'quiz' ? 'bg-emerald-700 text-white' : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200'}`}>
             <BookOpen className="h-3.5 w-3.5" /> Quiz ({pack.quizQuestions.length}/500)
           </button>
-          <button type="button" onClick={() => { setMode('mock'); setPage(0); setAnswers({}); }} className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${mode === 'mock' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200'}`}>
+          <button type="button" onClick={() => { setMode('mock'); setPage(0); setAnswers({}); setMockSubmitted(false); }} className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${mode === 'mock' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200'}`}>
             <Target className="h-3.5 w-3.5" /> Mock ({pack.mockQuestions.length}/500)
           </button>
         </div>
@@ -276,17 +305,18 @@ export function OfflineBookPacks({ pdf, onMcqAttempted, onRecordMistake }: Offli
             {visibleQuestions.map((question, index) => {
               const chosen = answers[question.id];
               const answered = chosen !== undefined;
+              const showFeedback = answered && (mode === 'quiz' || mockSubmitted);
               return (
                 <article key={question.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950/70">
                   <p className="font-bangla text-sm font-semibold leading-relaxed text-slate-900 dark:text-white">{page * PAGE_SIZE + index + 1}. {question.question}</p>
                   <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {question.options.map((option, optionIndex) => (
-                      <button key={optionIndex} type="button" disabled={answered} onClick={() => chooseAnswer(question, optionIndex)} className={`min-h-10 rounded-lg border px-3 py-2 text-left font-bangla text-xs transition-colors ${answered && optionIndex === question.correctIndex ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200' : answered && optionIndex === chosen ? 'border-red-500 bg-red-50 text-red-900 dark:bg-red-950/50 dark:text-red-200' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200'}`}>
+                      <button key={optionIndex} type="button" disabled={(mode === 'quiz' && answered) || mockSubmitted} onClick={() => chooseAnswer(question, optionIndex)} className={`min-h-10 rounded-lg border px-3 py-2 text-left font-bangla text-xs transition-colors ${answered && optionIndex === question.correctIndex ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200' : answered && optionIndex === chosen ? 'border-red-500 bg-red-50 text-red-900 dark:bg-red-950/50 dark:text-red-200' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200'}`}>
                         <span className="mr-2 font-bold">{String.fromCharCode(65 + optionIndex)}.</span>{option}
                       </button>
                     ))}
                   </div>
-                  {answered && <div className="mt-3 rounded-lg bg-slate-50 p-3 font-bangla text-xs leading-relaxed text-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                  {showFeedback && <div className="mt-3 rounded-lg bg-slate-50 p-3 font-bangla text-xs leading-relaxed text-slate-700 dark:bg-slate-900 dark:text-slate-300">
                     <p className="font-semibold">{chosen === question.correctIndex ? <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" /> সঠিক উত্তর</span> : <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400"><XCircle className="h-3.5 w-3.5" /> সঠিক উত্তর: {String.fromCharCode(65 + question.correctIndex)}</span>}</p>
                     <p className="mt-1">{question.explanation}</p>
                   </div>}
@@ -294,6 +324,19 @@ export function OfflineBookPacks({ pdf, onMcqAttempted, onRecordMistake }: Offli
               );
             })}
           </div>
+          {mode === 'mock' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950/70">
+              <div>
+                <p className="text-sm font-bold text-slate-900 dark:text-white">{mockSubmitted ? 'Mock result' : 'Mock exam in progress'}</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{mockSubmitted ? 'সঠিক ' + correctCount + ' / উত্তর ' + answeredCount : 'উত্তর দেওয়া হয়েছে ' + answeredCount + ' / ' + questions.length + ' · Submit করলে score ও ব্যাখ্যা দেখাবে'}</p>
+              </div>
+              {!mockSubmitted ? (
+                <button type="button" disabled={answeredCount === 0} onClick={submitMock} className="min-h-10 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-white dark:text-slate-900">Submit Mock</button>
+              ) : (
+                <span className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">{answeredCount ? Math.round((correctCount / answeredCount) * 100) : 0}% score</span>
+              )}
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <button type="button" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-semibold disabled:opacity-40 dark:border-slate-700"><ChevronLeft className="h-4 w-4" /> Previous</button>
             <button type="button" disabled={page + 1 >= totalPages} onClick={() => setPage((value) => Math.min(totalPages - 1, value + 1))} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-semibold disabled:opacity-40 dark:border-slate-700">Next <ChevronRight className="h-4 w-4" /></button>
