@@ -454,9 +454,10 @@ async function startServer() {
       const officialUrls = [...new Set((rawText.match(/https?:\/\/[^\s<>"')\]]+/g) || [])
         .map((value) => value.replace(/[.,;]+$/, ''))
         .filter(isOfficialJobUrl))];
-      const datePattern = String.raw\`(?:20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]20\\d{2}|\\d{1,2}[\\s-]+[A-Za-z]{3,9}[\\s,-]+20\\d{2}|[০-৯]{1,2}[-/.][০-৯]{1,2}[-/.]২০[০-৯]{2})\`;
+      const datePattern = '(?:20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]20\\d{2}|\\d{1,2}[\\s-]+[A-Za-z]{3,9}[\\s,-]+20\\d{2}|[০-৯]{1,2}[-/.][০-৯]{1,2}[-/.]২০[০-৯]{2})';
+      const deadlineLabels = '(?:আবেদনের\\s*শেষ(?:\\s*(?:তারিখ|সময়|দিন))?|শেষ\\s*(?:তারিখ|সময়)|last\\s*date|closing\\s*date|application\\s*deadline|deadline)';
       const deadlinePattern = new RegExp(
-        String.raw\`(?:আবেদনের\\s*শেষ(?:\\s*(?:তারিখ|সময়|দিন))?|শেষ\\s*(?:তারিখ|সময়)|last\\s*date|closing\\s*date|application\\s*deadline|deadline)[^\\n]{0,100}?(\\\${datePattern})|(\\\${datePattern})[^\\n]{0,100}?(?:আবেদনের\\s*শেষ(?:\\s*(?:তারিখ|সময়|দিন))?|শেষ\\s*(?:তারিখ|সময়)|last\\s*date|closing\\s*date|application\\s*deadline|deadline)\`,
+        deadlineLabels + '[^\\n]{0,100}?(' + datePattern + ')|(' + datePattern + ')[^\\n]{0,100}?' + deadlineLabels,
         'gi'
       );
       const deadlineDates = [...rawText.matchAll(deadlinePattern)]
