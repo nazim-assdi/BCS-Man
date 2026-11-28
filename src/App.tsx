@@ -1,3 +1,4 @@
+import { apiFetch } from './utils/apiClient';
 import { useEffect, useState } from 'react';
 import { DailyUpdateView } from './components/DailyUpdateView';
 import { GeminiApiSettings } from './components/GeminiApiSettings';
@@ -177,8 +178,8 @@ export default function App() {
     let active = true;
     async function syncLiveFeeds() {
       const [updatesRes, jobsRes] = await Promise.allSettled([
-        fetch('/api/live/daily-updates').then((r) => (r.ok ? r.json() : null)),
-        fetch('/api/live/jobs').then((r) => (r.ok ? r.json() : null)),
+        apiFetch('/api/live/daily-updates').then((r) => (r.ok ? r.json() : null)),
+        apiFetch('/api/live/jobs').then((r) => (r.ok ? r.json() : null)),
       ]);
       if (!active) return;
       setJobCirculars((prev) => prev.filter((job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()));
