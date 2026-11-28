@@ -32,6 +32,7 @@ import {
   mergePastQuestionArchives,
 } from '../utils/bcsEngine';
 import { PdfReaderModal, type PdfReaderTab } from './PdfReaderModal';
+import { OfficialStudySources } from './OfficialStudySources';
 
 interface PdfLibraryViewProps {
   savedPdfIds: string[];
