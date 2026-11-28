@@ -16,11 +16,31 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+const GEMINI_COOKIE = 'bcsman_gemini_key';
+const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    throw new Error('GEMINI_API_KEY is not configured in server environment secrets.');
+function readCookie(req: express.Request, name: string): string | null {
+  const header = req.headers.cookie || '';
+  const entry = header.split(';').map((part) => part.trim()).find((part) => part.startsWith(name + '='));
+  if (!entry) return null;
+  try {
+    return decodeURIComponent(entry.slice(name.length + 1));
+  } catch {
+    return null;
+  }
+}
+
+function requestGeminiApiKey(req: express.Request): string | null {
+  const cookieKey = readCookie(req, GEMINI_COOKIE);
+  if (cookieKey && cookieKey.trim()) return cookieKey.trim();
+  const environmentKey = process.env.GEMINI_API_KEY;
+  return environmentKey && environmentKey !== 'MY_GEMINI_API_KEY' ? environmentKey : null;
+}
+
+function getGeminiClient(req: express.Request): GoogleGenAI {
+  const apiKey = requestGeminiApiKey(req);
+  if (!apiKey) {
+    throw new Error('No Gemini API key connected. Open Settings > Gemini API and connect your key.');
   }
   return new GoogleGenAI({
     apiKey,
@@ -30,6 +50,34 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+function setGeminiCookie(res: express.Response, apiKey: string): void {
+  const attributes = [
+    GEMINI_COOKIE + '=' + encodeURIComponent(apiKey),
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Strict',
+    'Max-Age=' + COOKIE_MAX_AGE_SECONDS,
+  ];
+  if (isProduction) attributes.push('Secure');
+  res.setHeader('Set-Cookie', attributes.join('; '));
+}
+
+function clearGeminiCookie(res: express.Response): void {
+  const attributes = [GEMINI_COOKIE + '=', 'Path=/', 'HttpOnly', 'SameSite=Strict', 'Max-Age=0'];
+  if (isProduction) attributes.push('Secure');
+  res.setHeader('Set-Cookie', attributes.join('; '));
+}
+
+function isSameOriginRequest(req: express.Request): boolean {
+  const origin = req.get('origin');
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.get('host');
+  } catch {
+    return false;
+  }
 }
 
 function extractErrorMessage(err: unknown): { status: number; message: string } {
@@ -104,8 +152,61 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, hasGeminiKey: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY') });
+  app.get('/api/health', (req, res) => {
+    res.json({ ok: true, hasGeminiKey: Boolean(requestGeminiApiKey(req)) });
+  });
+
+  app.get('/api/settings/gemini-key', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cookieKey = readCookie(req, GEMINI_COOKIE);
+    const environmentKey = process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY';
+    res.json({
+      connected: Boolean(cookieKey || environmentKey),
+      managedBy: cookieKey ? 'device' : environmentKey ? 'server' : null,
+    });
+  });
+
+  app.post('/api/settings/gemini-key', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin key changes are not allowed.' });
+      return;
+    }
+    const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
+    if (!apiKey || apiKey.length < 20 || apiKey.length > 300 || /\\s/.test(apiKey)) {
+      res.status(400).json({ error: 'একটি valid Gemini API key দিন।' });
+      return;
+    }
+    try {
+      const testClient = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+      await testClient.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: 'Reply with exactly: OK',
+      });
+      setGeminiCookie(res, apiKey);
+      res.json({ connected: true, saved: true, message: 'Gemini API connected. Your key is hidden and saved in a secure browser cookie.' });
+    } catch (err) {
+      const { status } = extractErrorMessage(err);
+      const message = status === 400
+        ? 'API key invalid অথবা Gemini model access নেই। Google AI Studio থেকে সঠিক key দিন।'
+        : status === 429
+          ? 'Gemini API rate limit হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।'
+          : 'Gemini API connection test failed. Check the key and model access.';
+      res.status(status === 503 ? 400 : status).json({ error: message });
+    }
+  });
+
+  app.delete('/api/settings/gemini-key', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin key changes are not allowed.' });
+      return;
+    }
+    clearGeminiCookie(res);
+    res.json({ connected: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY') });
   });
 
   // Live Bangladesh Education & Current Affairs RSS Feed (works with or without GEMINI_API_KEY)
@@ -152,7 +253,7 @@ async function startServer() {
         return;
       }
 
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
       const contextLines = Array.isArray(history)
         ? history
             .slice(-8)
@@ -203,7 +304,7 @@ async function startServer() {
         return;
       }
 
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
       const contextLines = Array.isArray(history)
         ? history
             .slice(-6)
@@ -247,7 +348,7 @@ async function startServer() {
         return;
       }
 
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
       const summary = mistakes
         .slice(0, 5)
         .map((m, idx) => `${idx + 1}. [${m.subject}] ${m.question} (Concept: ${m.explanation})`)
@@ -328,7 +429,7 @@ async function startServer() {
         uri: e.link,
       }));
 
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
       let groundedContext = rawNewsText?.trim() || '';
       let groundingSources: Array<{ title: string; uri: string }> = [...rssSources];
 
@@ -473,7 +574,7 @@ async function startServer() {
         return;
       }
 
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: [
@@ -615,7 +716,7 @@ async function startServer() {
         'Rules: use only facts explicitly supported by the supplied source text; do not add outside facts or invent dates, statistics, quotations, or page references. Each question must have exactly four distinct plausible options, one unambiguously correct answer, a 0-based correctIndex, and a short explanation tied to the source. Avoid paraphrased duplicates. Return fewer questions rather than guessing if the source does not support enough distinct items.',
       ].filter(Boolean).join('\n\n');
 
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: prompt,
@@ -686,7 +787,7 @@ async function startServer() {
       };
 
       const targetCount = Math.min(20, Math.max(5, Number(count) || 10));
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
 
       const prompt = pdfTitle
         ? `Generate ${targetCount} high-yield competitive exam MCQs specifically based on the study PDF book "${pdfTitle}" (${subjectName || 'BCS Subject'}).\nStudy Context:\n${pdfContext || ''}\nReturn accurate MCQs in Bangla Unicode (or English for English subject) with 4 options, 0-based correctIndex, and concise Bangla explanation.`
@@ -757,7 +858,7 @@ async function startServer() {
           ? `${examTrack} previous year preliminary questions`
           : '46th BCS 45th BCS Primary Teacher NTRCA previous year MCQ');
 
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
       let groundedNotes = '';
       let sourceLinks: Array<{ title: string; uri: string }> = [];
 
