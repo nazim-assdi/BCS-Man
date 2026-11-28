@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiClient';
 import { useMemo, useState } from 'react';
 import {
   Bookmark,
@@ -101,7 +102,7 @@ export function DailyUpdateView({
     setAiLoading(true);
     setAiError(null);
     try {
-      const resp = await fetch('/api/gemini/daily-update', {
+      const resp = await apiFetch('/api/gemini/daily-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
