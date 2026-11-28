@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DailyUpdateView } from './components/DailyUpdateView';
+import { GeminiApiSettings } from './components/GeminiApiSettings';
 import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { JobCircularsView } from './components/JobCircularsView';
@@ -52,6 +53,7 @@ function getBangladeshTodayIso(): string {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
+  const [showGeminiSettings, setShowGeminiSettings] = useState(false);
   const [studySubTab, setStudySubTab] = useState<StudySubTab>('subjects');
   const [requestedExamTrack, setRequestedExamTrack] = useState<ExamTrack | null>(null);
 
@@ -290,7 +292,9 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => handleNavigate(tab)}
         onStartMockTest={() => handleNavigate('study-exam', 'mock-test')}
+        onOpenApiSettings={() => setShowGeminiSettings(true)}
       />
+      <GeminiApiSettings open={showGeminiSettings} onClose={() => setShowGeminiSettings(false)} />
 
       <main className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6 md:pb-12 lg:px-8">
         {activeTab === 'dashboard' && (
