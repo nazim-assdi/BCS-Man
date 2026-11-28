@@ -1,3 +1,4 @@
+import { apiFetch } from './apiClient';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PracticeMcq, SubjectPdfResource } from '../types/bcs';
@@ -95,7 +96,7 @@ export async function buildOfflineBookPack(
     const context = sourceText.length <= 14000
       ? sourceText
       : raw + (raw.length < 14000 ? sourceText.slice(0, 14000 - raw.length) : '');
-    const response = await fetch('/api/gemini/generate-book-pack', {
+    const response = await apiFetch('/api/gemini/generate-book-pack', {
       method: 'POST',
       credentials: 'same-origin',
       signal,
