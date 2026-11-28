@@ -49,8 +49,8 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
-  const [dailyUpdates, setDailyUpdates] = useState<DailyUpdateItem[]>(INITIAL_DAILY_UPDATES);
-  const [jobCirculars, setJobCirculars] = useState<JobCircularItem[]>(INITIAL_JOB_CIRCULARS);
+  const [dailyUpdates, setDailyUpdates] = useState<DailyUpdateItem[]>([]);
+  const [jobCirculars, setJobCirculars] = useState<JobCircularItem[]>([]);
 
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() =>
     readJsonStorage<string[]>(STORAGE_KEYS.bookmarks, ['du-2026-11-27-1'])
@@ -156,15 +156,17 @@ export default function App() {
       if (jobsRes.status === 'fulfilled' && Array.isArray(jobsRes.value?.circulars) && jobsRes.value.circulars.length > 0) {
         const incoming = jobsRes.value.circulars as JobCircularItem[];
         setJobCirculars((prev) => {
-          const seen = new Set(prev.map((j) => j.postName.trim()));
-          const fresh = incoming.filter((j) => !seen.has(j.postName.trim()));
+          const seen = new Set(prev.map((j) => j.circularUrl || j.id));
+          const fresh = incoming.filter((j) => !seen.has(j.circularUrl || j.id));
           return fresh.length > 0 ? [...fresh, ...prev] : prev;
         });
       }
     }
     void syncLiveFeeds();
+    const refreshTimer = window.setInterval(() => void syncLiveFeeds(), 6 * 60 * 60 * 1000);
     return () => {
       active = false;
+      window.clearInterval(refreshTimer);
     };
   }, []);
 
