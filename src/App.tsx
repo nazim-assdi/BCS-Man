@@ -179,6 +179,7 @@ export default function App() {
         fetch('/api/live/jobs').then((r) => (r.ok ? r.json() : null)),
       ]);
       if (!active) return;
+      setJobCirculars((prev) => prev.filter((job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()));
 
       if (updatesRes.status === 'fulfilled' && Array.isArray(updatesRes.value?.updates) && updatesRes.value.updates.length > 0) {
         const incoming = updatesRes.value.updates as DailyUpdateItem[];
