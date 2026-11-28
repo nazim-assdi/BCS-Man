@@ -6,7 +6,6 @@ import { JobCircularsView } from './components/JobCircularsView';
 import { PdfLibraryView } from './components/PdfLibraryView';
 import { PremiumModal } from './components/PremiumModal';
 import { StudyExamView } from './components/StudyExamView';
-import { INITIAL_DAILY_UPDATES, INITIAL_JOB_CIRCULARS } from './data/bcsData';
 import type {
   AppTab,
   DailyUpdateItem,
