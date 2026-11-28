@@ -94,7 +94,7 @@ export function OfflineBookPacks({ pdf, onMcqAttempted, onRecordMistake }: Offli
     readOfflineBookPack(pdf.id)
       .then((saved) => {
         if (active && saved) setPack(saved);
-        else if (active) setPack({ pdfId: pdf.id, quizQuestions: [], mockQuestions: [], updatedAt: '' });
+        else if (active) setPack({ pdfId: pdf.id, quizQuestions: [...(pdf.quizQuestions || [])], mockQuestions: [], updatedAt: '' });
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : 'Offline data could not be loaded.');
