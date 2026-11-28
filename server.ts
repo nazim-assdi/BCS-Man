@@ -454,11 +454,20 @@ async function startServer() {
       const officialUrls = [...new Set((rawText.match(/https?:\/\/[^\s<>"')\]]+/g) || [])
         .map((value) => value.replace(/[.,;]+$/, ''))
         .filter(isOfficialJobUrl))];
-      const rawDateMatches = rawText.match(/(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|\d{1,2}[\s-]+[A-Za-z]{3,9}[\s,-]+20\d{2}|[০-৯]{1,2}[-/.][০-৯]{1,2}[-/.]২০[০-৯]{2})/g) || [];
-      const noticeDates = [...new Set(rawDateMatches.map(parseNoticeDate).filter((value): value is string => Boolean(value)))];
-      if (officialUrls.length === 0 || noticeDates.length === 0) {
+      const datePattern = String.raw\`(?:20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]20\\d{2}|\\d{1,2}[\\s-]+[A-Za-z]{3,9}[\\s,-]+20\\d{2}|[০-৯]{1,2}[-/.][০-৯]{1,2}[-/.]২০[০-৯]{2})\`;
+      const deadlinePattern = new RegExp(
+        String.raw\`(?:আবেদনের\\s*শেষ(?:\\s*(?:তারিখ|সময়|দিন))?|শেষ\\s*(?:তারিখ|সময়)|last\\s*date|closing\\s*date|application\\s*deadline|deadline)[^\\n]{0,100}?(\\\${datePattern})|(\\\${datePattern})[^\\n]{0,100}?(?:আবেদনের\\s*শেষ(?:\\s*(?:তারিখ|সময়|দিন))?|শেষ\\s*(?:তারিখ|সময়)|last\\s*date|closing\\s*date|application\\s*deadline|deadline)\`,
+        'gi'
+      );
+      const deadlineDates = [...rawText.matchAll(deadlinePattern)]
+        .flatMap((match) => [match[1], match[2]])
+        .filter((value): value is string => Boolean(value))
+        .map(parseNoticeDate)
+        .filter((value): value is string => Boolean(value));
+      const allowedDeadlines = [...new Set(deadlineDates)];
+      if (officialUrls.length === 0 || allowedDeadlines.length === 0) {
         res.status(422).json({
-          error: 'ভুল তথ্য ঠেকাতে মূল বিজ্ঞপ্তির text-এর সঙ্গে অন্তত একটি official .gov.bd / Teletalk URL এবং প্রকাশিত তারিখ/আবেদনের শেষ তারিখ থাকতে হবে।',
+          error: 'ভুল তথ্য ঠেকাতে অন্তত একটি official .gov.bd / Teletalk URL এবং "আবেদনের শেষ তারিখ / Deadline" লেবেলের পাশে থাকা তারিখ প্রয়োজন।',
         });
         return;
       }
@@ -469,7 +478,7 @@ async function startServer() {
         contents: [
           'Extract one Bangladesh government job circular from the pasted notice below.',
           'Never infer or fill missing details. Use the exact phrase "মূল বিজ্ঞপ্তিতে উল্লেখ নেই" for any field not explicitly present.',
-          'deadlineDate MUST be one of these exact dates found in the notice: ' + noticeDates.join(', '),
+          'deadlineDate MUST be one of these exact dates explicitly labelled as an application deadline: ' + allowedDeadlines.join(', '),
           'Do not invent an application URL; official URL candidates are: ' + officialUrls.join(', '),
           'Return Bangla text. Dates must be YYYY-MM-DD.',
           'PASTED NOTICE:',
@@ -519,7 +528,7 @@ async function startServer() {
       const circulars = (Array.isArray(parsed.circulars) ? parsed.circulars : [])
         .map((item, index) => {
           const parsedDeadline = typeof item.deadlineDate === 'string' ? parseNoticeDate(item.deadlineDate) : null;
-          if (!parsedDeadline || !noticeDates.includes(parsedDeadline) || parsedDeadline < today) return null;
+          if (!parsedDeadline || !allowedDeadlines.includes(parsedDeadline) || parsedDeadline < today) return null;
           const daysLeft = Math.ceil((Date.parse(parsedDeadline) - Date.parse(today)) / 86400000);
           const organization = useEvidence(item.organization);
           const postName = useEvidence(item.postName);
