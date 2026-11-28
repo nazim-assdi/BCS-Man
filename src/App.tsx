@@ -26,6 +26,8 @@ const STORAGE_KEYS = {
   solvedStats: 'bcsman_solved_stats_v1',
   dailyGoal: 'bcsman_daily_goal_v1',
   onlinePastQs: 'bcsman_online_past_qs_v1',
+  dailyUpdates: 'bcsman_daily_updates_v1',
+  jobCirculars: 'bcsman_job_circulars_v1',
 };
 
 function readJsonStorage<T>(key: string, fallback: T): T {
@@ -38,6 +40,16 @@ function readJsonStorage<T>(key: string, fallback: T): T {
   }
 }
 
+
+function getBangladeshTodayIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [studySubTab, setStudySubTab] = useState<StudySubTab>('subjects');
@@ -48,8 +60,14 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
-  const [dailyUpdates, setDailyUpdates] = useState<DailyUpdateItem[]>([]);
-  const [jobCirculars, setJobCirculars] = useState<JobCircularItem[]>([]);
+  const [dailyUpdates, setDailyUpdates] = useState<DailyUpdateItem[]>(() =>
+    readJsonStorage<DailyUpdateItem[]>(STORAGE_KEYS.dailyUpdates, [])
+  );
+  const [jobCirculars, setJobCirculars] = useState<JobCircularItem[]>(() =>
+    readJsonStorage<JobCircularItem[]>(STORAGE_KEYS.jobCirculars, []).filter(
+      (job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()
+    )
+  );
 
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() =>
     readJsonStorage<string[]>(STORAGE_KEYS.bookmarks, ['du-2026-11-27-1'])
@@ -114,6 +132,25 @@ export default function App() {
   }, [bookmarkedIds]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.dailyUpdates, JSON.stringify(dailyUpdates.slice(0, 100)));
+    } catch {
+      // Retain in-memory updates if the browser storage quota is exceeded.
+    }
+  }, [dailyUpdates]);
+
+  useEffect(() => {
+    try {
+      const activeJobs = jobCirculars.filter(
+        (job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()
+      );
+      window.localStorage.setItem(STORAGE_KEYS.jobCirculars, JSON.stringify(activeJobs));
+    } catch {
+      // Retain in-memory circulars if the browser storage quota is exceeded.
+    }
+  }, [jobCirculars]);
+
+  useEffect(() => {
     window.localStorage.setItem(STORAGE_KEYS.savedPdfs, JSON.stringify(savedPdfIds));
   }, [savedPdfIds]);
 
@@ -148,7 +185,7 @@ export default function App() {
         setDailyUpdates((prev) => {
           const seen = new Set(prev.map((u) => u.titleBn.trim()));
           const fresh = incoming.filter((u) => !seen.has(u.titleBn.trim()));
-          return fresh.length > 0 ? [...fresh, ...prev] : prev;
+          return fresh.length > 0 ? [...fresh, ...prev].filter((job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()) : prev.filter((job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso());
         });
       }
 
