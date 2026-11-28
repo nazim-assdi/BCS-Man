@@ -23,7 +23,14 @@ interface SpeechRecognitionInstance {
 }
 
 export function SubjectAiTutor({ subject }: SubjectAiTutorProps) {
-  const [threadsBySubject, setThreadsBySubject] = useState<Record<string, ChatMessage[]>>({});
+  const [threadsBySubject, setThreadsBySubject] = useState<Record<string, ChatMessage[]>>(() => {
+    try {
+      const saved = window.localStorage.getItem('bcsman_ai_threads_v1');
+      return saved ? JSON.parse(saved) as Record<string, ChatMessage[]> : {};
+    } catch {
+      return {};
+    }
+  });
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +41,14 @@ export function SubjectAiTutor({ subject }: SubjectAiTutorProps) {
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   const messages = threadsBySubject[subject.id] ?? [];
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('bcsman_ai_threads_v1', JSON.stringify(threadsBySubject));
+    } catch {
+      // Keep the conversation usable when local storage is unavailable.
+    }
+  }, [threadsBySubject]);
 
   useEffect(() => {
     return () => {
@@ -168,7 +183,7 @@ export function SubjectAiTutor({ subject }: SubjectAiTutorProps) {
   return (
     <section
       aria-labelledby="subject-ai-tutor-heading"
-      className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+      className="glass-panel premium-enter rounded-2xl p-6 dark:border-slate-800"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
         <div>
@@ -223,7 +238,7 @@ export function SubjectAiTutor({ subject }: SubjectAiTutorProps) {
       </div>
 
       {/* Conversation Area */}
-      <div className="my-4 max-h-[320px] min-h-[160px] space-y-3 overflow-y-auto pr-1">
+      <div className="my-4 max-h-[380px] min-h-[180px] space-y-3 overflow-y-auto rounded-xl bg-slate-50/70 p-3 pr-2 dark:bg-slate-950/50">
         {messages.length === 0 ? (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
             <p className="font-bangla text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -266,6 +281,7 @@ export function SubjectAiTutor({ subject }: SubjectAiTutorProps) {
             </div>
           ))
         )}
+        {loading && <div className="mr-auto flex max-w-[82%] items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"><Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> উত্তর তৈরি হচ্ছে…</div>}
       </div>
 
       {isListening && (
