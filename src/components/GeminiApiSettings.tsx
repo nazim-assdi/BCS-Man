@@ -30,7 +30,7 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
     setChecking(true);
     setError(null);
     setNotice(null);
-    apiFetch('/api/settings/gemini-key', { credentials: 'same-origin', cache: 'no-store' })
+    apiFetch('/api/settings/gemini-key', { cache: 'no-store' })
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Connection status unavailable.');
@@ -66,7 +66,6 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
     try {
       const response = await apiFetch('/api/settings/gemini-key', {
         method: 'POST',
-        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ apiKey: apiKey.trim() }),
       });
@@ -92,7 +91,6 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
     try {
       const response = await apiFetch('/api/settings/gemini-key', {
         method: 'DELETE',
-        credentials: 'same-origin',
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not disconnect API key.');
