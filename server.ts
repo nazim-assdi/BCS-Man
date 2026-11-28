@@ -84,7 +84,7 @@ function parseNoticeDate(value: string): string | null {
 }
 
 function noticeEvidenceKey(value: string): string {
-  return asciiDigits(value).normalize('NFKC').toLocaleLowerCase().replace(/[\s.,:;()[\]{}\-–—/\\|]+/g, '');
+  return asciiDigits(value).normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
 function isOfficialJobUrl(value: string): boolean {
