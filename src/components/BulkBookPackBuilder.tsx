@@ -21,8 +21,8 @@ export function BulkBookPackBuilder() {
       let completed = 0;
       for (const pdf of ALL_SUBJECT_PDFS) {
         const pack = await readOfflineBookPack(pdf.id).catch(() => null);
-        if (pack?.quizQuestions.length >= 500) completed += 1;
-        if (pack?.mockQuestions.length >= 500) completed += 1;
+        if ((pack?.quizQuestions?.length ?? 0) >= 500) completed += 1;
+        if ((pack?.mockQuestions?.length ?? 0) >= 500) completed += 1;
       }
       if (active) setCompletedTasks(completed);
     };
