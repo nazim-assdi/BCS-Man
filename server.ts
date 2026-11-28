@@ -83,7 +83,7 @@ function isSameOriginRequest(req: express.Request): boolean {
 function extractErrorMessage(err: unknown): { status: number; message: string } {
   if (err instanceof Error) {
     const msg = err.message || 'Unknown Gemini API error';
-    if (msg.includes('GEMINI_API_KEY is not configured')) {
+    if (msg.includes('GEMINI_API_KEY is not configured') || msg.includes('No Gemini API key connected')) {
       return { status: 503, message: msg };
     }
     if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
@@ -173,7 +173,7 @@ async function startServer() {
       return;
     }
     const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
-    if (!apiKey || apiKey.length < 20 || apiKey.length > 300 || /\\s/.test(apiKey)) {
+    if (!apiKey || apiKey.length < 20 || apiKey.length > 300 || /\s/.test(apiKey)) {
       res.status(400).json({ error: 'একটি valid Gemini API key দিন।' });
       return;
     }
