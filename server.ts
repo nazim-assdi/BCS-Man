@@ -49,6 +49,57 @@ function extractErrorMessage(err: unknown): { status: number; message: string } 
   return { status: 500, message: 'Unexpected server error.' };
 }
 
+
+function asciiDigits(value: string): string {
+  const bangla = '০১২৩৪৫৬৭৮৯';
+  return value.replace(/[০-৯]/g, (digit) => String(bangla.indexOf(digit)));
+}
+
+function parseNoticeDate(value: string): string | null {
+  const text = asciiDigits(value).trim();
+  const iso = text.match(/(20\\d{2})-(\\d{1,2})-(\\d{1,2})/);
+  const dmy = text.match(/(\\d{1,2})[\\/.\\-](\\d{1,2})[\\/.\\-](20\\d{2})/);
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  if (iso) {
+    year = Number(iso[1]); month = Number(iso[2]); day = Number(iso[3]);
+  } else if (dmy) {
+    day = Number(dmy[1]); month = Number(dmy[2]); year = Number(dmy[3]);
+  } else {
+    const named = text.match(/(\\d{1,2})[\\s-]+([A-Za-z]{3,9})[\\s,-]+(20\\d{2})/);
+    if (!named) return null;
+    const months: Record<string, number> = {
+      jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+      may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9,
+      september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+    };
+    day = Number(named[1]); month = months[named[2].toLowerCase()] || 0; year = Number(named[3]);
+  }
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+    ? date.toISOString().slice(0, 10)
+    : null;
+}
+
+function noticeEvidenceKey(value: string): string {
+  return asciiDigits(value).normalize('NFKC').toLocaleLowerCase().replace(/[\\s.,:;()[\\]{}\\-–—/\\\\|]+/g, '');
+}
+
+function isOfficialJobUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === 'https:' &&
+      (host.endsWith('.gov.bd') || host === 'gov.bd' ||
+       host.endsWith('.teletalk.com.bd') || host === 'teletalk.com.bd' ||
+       host.endsWith('.bb.org.bd') || host === 'bb.org.bd');
+  } catch {
+    return false;
+  }
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
@@ -380,7 +431,7 @@ async function startServer() {
     }
   });
 
-  // 5. AI + Live RSS Government Job Circular Generator & Raw Notice Parser
+  // 5. Official government jobs only; pasted circulars are parsed conservatively.
   app.post('/api/gemini/daily-jobs', async (req, res) => {
     try {
       const { sectorFocus, rawCircularText } = req.body as {
@@ -388,81 +439,44 @@ async function startServer() {
         rawCircularText?: string;
       };
 
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const defaultDeadline = new Date(Date.now() + 18 * 86400000).toISOString().slice(0, 10);
-      const hasKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
+      if (!rawCircularText?.trim()) {
+        const circulars = await fetchLiveGovtJobsFromWeb(sectorFocus);
+        res.json({
+          circulars,
+          fetchedAt: new Date().toISOString(),
+          source: 'https://vas.teletalk.com.bd/clientLivejobs.php',
+          note: 'Only active notices with a verifiable closing date and an official Teletalk link are included.',
+        });
+        return;
+      }
 
-      if (!hasKey && !rawCircularText?.trim()) {
-        const liveJobs = await fetchLiveGovtJobsFromWeb(sectorFocus);
-        if (liveJobs.length > 0) {
-          res.json({ circulars: liveJobs });
-          return;
-        }
+      const rawText = rawCircularText.trim().slice(0, 30000);
+      const officialUrls = [...new Set((rawText.match(/https?:\\/\\/[^\\s<>"')\\]]+/g) || [])
+        .map((value) => value.replace(/[.,;]+$/, ''))
+        .filter(isOfficialJobUrl))];
+      const rawDateMatches = rawText.match(/(?:20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]20\\d{2}|\\d{1,2}[\\s-]+[A-Za-z]{3,9}[\\s,-]+20\\d{2}|[০-৯]{1,2}[-/.][০-৯]{1,2}[-/.]২০[০-৯]{2})/g) || [];
+      const noticeDates = [...new Set(rawDateMatches.map(parseNoticeDate).filter((value): value is string => Boolean(value)))];
+      if (officialUrls.length === 0 || noticeDates.length === 0) {
+        res.status(422).json({
+          error: 'ভুল তথ্য ঠেকাতে মূল বিজ্ঞপ্তির text-এর সঙ্গে অন্তত একটি official .gov.bd / Teletalk URL এবং প্রকাশিত তারিখ/আবেদনের শেষ তারিখ থাকতে হবে।',
+        });
+        return;
       }
 
       const ai = getGeminiClient();
-
-      const payScaleRule = `
-CRITICAL BANGLADESH NATIONAL PAY SCALE 2015 ACCURACY RULES (DO NOT GUESS SALARY RANGES):
-- Grade 9: ২২,০০০–৫৩,০৬০ টাকা (e.g., BCS Cadre, Asst Director, Bank Senior Officer, College Lecturer)
-- Grade 10: ১৬,০০০–৩৮,৬৪০ টাকা (e.g., Sub-Asst Engineer, Bank Officer General/Cash, Police SI, School Asst Teacher w/ B.Ed)
-- Grade 11: ১২,৫০০–৩০,২৩০ টাকা (e.g., Medical Technologist, NTRCA School Asst Teacher initial)
-- Grade 12: ১১,৩০০–২৭,৩০০ টাকা
-- Grade 13: ১১,০০০–২৬,৫৯০ টাকা (e.g., Primary Assistant Teacher, Food Sub-Inspector, Computer Operator)
-- Grade 14: ১০,২০০–২৪,৬৮০ টাকা
-- Grade 15: ৯,৭০০–২৩,৪৯০ টাকা (e.g., Railway ASM)
-- Grade 16: ৯,৩০০–২২,৪৯০ টাকা (e.g., Office Assistant cum Computer Typist, Health Assistant, Work Assistant)
-- Grade 18: ৮,৮০০–২১,৩১০ টাকা (e.g., Pointsman)
-- Grade 20: ৮,২৫০–২০,০১০ টাকা (e.g., Office Sahayak)
-- General Govt Job Max Age Limit (effective late 2024+): ৩২ বছর (32 years); NTRCA: ৩৫ বছর.
-- ONLY include active/live circulars whose application deadline is >= ${todayIso} (do NOT show expired/old circulars as new).`;
-
-      let groundedContext = rawCircularText?.trim() || '';
-      const jobRssQuery =
-        sectorFocus && sectorFocus !== 'All' && !sectorFocus.startsWith('All Govt')
-          ? `${sectorFocus} সরকারি চাকরি নিয়োগ বিজ্ঞপ্তি বাংলাদেশ`
-          : 'সরকারি চাকরি নিয়োগ বিজ্ঞপ্তি বাংলাদেশ OR বিসিএস OR মন্ত্রণালয় OR পানি উন্নয়ন বোর্ড';
-      const rssJobs = rawCircularText?.trim() ? [] : await fetchGoogleNewsRss(jobRssQuery, 'bn', 6);
-      let groundingSources: Array<{ title: string; uri: string }> = rssJobs.slice(0, 4).map((e) => ({
-        title: `${e.sourceName}: ${e.title.slice(0, 55)}`,
-        uri: e.link,
-      }));
-
-      if (!groundedContext) {
-        const rssDigest = rssJobs.map((e) => `- ${e.title} (${e.sourceName}, ${e.pubDateIso})`).join('\n');
-        try {
-          const searchResp = await ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
-            contents: `Search currently active/live Bangladesh government job circulars open for application on or after ${todayIso} (sector: "${sectorFocus?.trim() || 'All Govt Ministries, BPSC, Bank, Primary, NTRCA'}") from official portals like alljobs.teletalk.com.bd, bpsc.gov.bd, erecruitment.bb.org.bd, dpe.gov.bd, ntrca.gov.bd.\nLive headlines:\n${rssDigest}`,
-            config: {
-              tools: [{ googleSearch: {} }],
-            },
-          });
-          groundedContext = searchResp.text ?? rssDigest;
-          const chunks = searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-          const geminiLinks = chunks
-            .map((c) => c.web)
-            .filter((w): w is { uri: string; title?: string } => Boolean(w?.uri))
-            .slice(0, 4)
-            .map((w) => ({ title: w.title || 'Official Circular Source', uri: w.uri }));
-          if (geminiLinks.length > 0) {
-            groundingSources = [...geminiLinks, ...groundingSources].slice(0, 5);
-          }
-        } catch {
-          groundedContext = rssDigest;
-        }
-      }
-
-      const prompt = rawCircularText?.trim()
-        ? `Parse this raw Bangladesh government job notice into 1 structured circular object (today is ${todayIso}, fallback deadline ${defaultDeadline}). Verify salary grades strictly:\n${payScaleRule}\n\nNotice Text:\n${rawCircularText.trim()}`
-        : `Using these verified live search notes as of ${todayIso}, return 2 currently active Bangladesh government job circulars with deadlineDate >= ${todayIso}. Strict salary & age rules:\n${payScaleRule}\n\nSearch Findings:\n${groundedContext}`;
-
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: prompt,
+        contents: [
+          'Extract one Bangladesh government job circular from the pasted notice below.',
+          'Never infer or fill missing details. Use the exact phrase "মূল বিজ্ঞপ্তিতে উল্লেখ নেই" for any field not explicitly present.',
+          'deadlineDate MUST be one of these exact dates found in the notice: ' + noticeDates.join(', '),
+          'Do not invent an application URL; official URL candidates are: ' + officialUrls.join(', '),
+          'Return Bangla text. Dates must be YYYY-MM-DD.',
+          'PASTED NOTICE:',
+          rawText,
+        ].join('\\n\\n'),
         config: {
-          systemInstruction:
-            'You are BCS Man Recruitment AI. Return verified active Bangladesh government job circulars in Bangla Unicode with official Teletalk or Bangladesh Bank URLs. category must be one of: "BCS & Cadre", "Bank", "Ministry", "Education", "Technical & Health", "Defence & Law". educationLevel must be one of: "BCS", "Graduate", "HSC", "SSC / Diploma". circularStatus must be one of: "New Live", "Closing Soon", "Ongoing Process".',
+          systemInstruction: 'You are an extractive notice parser, not a job-ad writer. Only copy details explicitly stated in the source. Do not use general rules, defaults, memory or internet assumptions. Accuracy overrides completeness.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -479,35 +493,12 @@ CRITICAL BANGLADESH NATIONAL PAY SCALE 2015 ACCURACY RULES (DO NOT GUESS SALARY 
                     qualification: { type: Type.STRING },
                     ageLimit: { type: Type.STRING },
                     deadlineDate: { type: Type.STRING },
-                    circularStatus: { type: Type.STRING },
-                    category: { type: Type.STRING },
-                    educationLevel: { type: Type.STRING },
-                    applyUrl: { type: Type.STRING },
                     circularCode: { type: Type.STRING },
                     circularSummary: { type: Type.STRING },
-                    requirementsBullets: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
+                    requirementsBullets: { type: Type.ARRAY, items: { type: Type.STRING } },
                     feeInfo: { type: Type.STRING },
                   },
-                  required: [
-                    'organization',
-                    'postName',
-                    'vacancies',
-                    'salaryScale',
-                    'qualification',
-                    'ageLimit',
-                    'deadlineDate',
-                    'circularStatus',
-                    'category',
-                    'educationLevel',
-                    'applyUrl',
-                    'circularCode',
-                    'circularSummary',
-                    'requirementsBullets',
-                    'feeInfo',
-                  ],
+                  required: ['organization', 'postName', 'vacancies', 'salaryScale', 'qualification', 'ageLimit', 'deadlineDate', 'circularCode', 'circularSummary', 'requirementsBullets', 'feeInfo'],
                 },
               },
             },
@@ -515,122 +506,61 @@ CRITICAL BANGLADESH NATIONAL PAY SCALE 2015 ACCURACY RULES (DO NOT GUESS SALARY 
           },
         },
       });
-
-      const parsed = JSON.parse((response.text ?? '{"circulars":[]}').trim());
-      const normalized = (parsed.circulars || []).map((c: Record<string, unknown>, idx: number) => ({
-        ...c,
-        id: `job-ai-${Date.now()}-${idx}`,
-        publishedDate: todayIso,
-        circularUrl: groundingSources[idx]?.uri ?? groundingSources[0]?.uri ?? String(c.applyUrl || ''),
-        groundingSources,
-      }));
-      res.json({ circulars: normalized });
-    } catch (err) {
-      try {
-        const { sectorFocus } = req.body as { sectorFocus?: string };
-        const liveJobs = await fetchLiveGovtJobsFromWeb(sectorFocus);
-        if (liveJobs.length > 0) {
-          res.json({ circulars: liveJobs });
-          return;
-        }
-      } catch {
-        // fall through
-      }
-      const { status, message } = extractErrorMessage(err);
-      res.status(status).json({ error: message });
-    }
-  });
-
-  // Generate verified MCQs in small batches from the actual local PDF text supplied by the client.
-  app.post('/api/gemini/generate-book-pack', async (req, res) => {
-    try {
-      const { mode, count, pdfTitle, subjectName, sourceText, existingQuestions } = req.body as {
-        mode?: 'quiz' | 'mock';
-        count?: number;
-        pdfTitle?: string;
-        subjectName?: string;
-        sourceText?: string;
-        existingQuestions?: string[];
+      const parsed = JSON.parse((response.text ?? '{"circulars":[]}').trim()) as {
+        circulars?: Array<Record<string, unknown>>;
       };
-      if (mode !== 'quiz' && mode !== 'mock') {
-        res.status(400).json({ error: 'A valid question pack mode is required.' });
-        return;
-      }
-      if (typeof sourceText !== 'string' || sourceText.trim().length < 350) {
-        res.status(400).json({ error: 'The extracted PDF text is too short to create reliable questions.' });
-        return;
-      }
-      const targetCount = Math.min(20, Math.max(1, Number(count) || 20));
-      const source = sourceText.trim().slice(0, 16000);
-      const exclusions = Array.isArray(existingQuestions)
-        ? existingQuestions.filter((item): item is string => typeof item === 'string').slice(-100)
-        : [];
-      const ai = getGeminiClient();
-      const modeInstruction = mode === 'mock'
-        ? 'Create a balanced mock-exam set with mixed difficulty and broad coverage of the supplied pages.'
-        : 'Create focused learning-quiz questions that check understanding of definitions, facts, comparisons, and examples from the supplied pages.';
-      const prompt = [
-        'Book: ' + (pdfTitle || 'Study book'),
-        'Subject: ' + (subjectName || 'General'),
-        'Task: Generate exactly ' + targetCount + ' distinct Bangla/English exam MCQs.',
-        modeInstruction,
-        'SOURCE TEXT (the only permitted factual source):',
-        source,
-        exclusions.length ? 'DO NOT repeat these existing question stems:\\n- ' + exclusions.join('\\n- ') : '',
-        'Rules: use only facts explicitly supported by the source text; do not add outside facts or invent dates, statistics, quotations, or page references. Each question must have exactly four distinct plausible options, one unambiguously correct answer, a 0-based correctIndex, and a short explanation tied to the source. Avoid paraphrased duplicates. If the source does not support enough distinct questions, return fewer rather than guessing.',
-      ].filter(Boolean).join('\\n\\n');
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction: 'You are a careful Bangladesh competitive-exam question setter. Accuracy and source fidelity are more important than reaching the requested count. Never hallucinate. Return JSON only.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    subject: { type: Type.STRING },
-                    question: { type: Type.STRING },
-                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    correctIndex: { type: Type.INTEGER },
-                    explanation: { type: Type.STRING },
-                  },
-                  required: ['subject', 'question', 'options', 'correctIndex', 'explanation'],
-                },
-              },
-            },
-            required: ['questions'],
-          },
-        },
-      });
-      const parsed = JSON.parse((response.text ?? '{"questions":[]}').trim()) as {
-        questions?: Array<Record<string, unknown>>;
+      const evidence = noticeEvidenceKey(rawText);
+      const notSpecified = 'মূল বিজ্ঞপ্তিতে উল্লেখ নেই';
+      const useEvidence = (value: unknown): string => {
+        if (typeof value !== 'string' || !value.trim()) return notSpecified;
+        return evidence.includes(noticeEvidenceKey(value)) ? value.trim() : notSpecified;
       };
-      const questions = (Array.isArray(parsed.questions) ? parsed.questions : [])
-        .filter((item) => {
-          const question = typeof item.question === 'string' ? item.question.trim() : '';
-          const options = Array.isArray(item.options) ? item.options.map((value) => String(value).trim()) : [];
-          const correctIndex = Number(item.correctIndex);
-          return Boolean(question) && options.length === 4 && options.every(Boolean) &&
-            new Set(options.map((option) => option.toLocaleLowerCase())).size === 4 &&
-            Number.isInteger(correctIndex) && correctIndex >= 0 && correctIndex < 4 &&
-            typeof item.explanation === 'string' && item.explanation.trim().length > 0;
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+      const circulars = (Array.isArray(parsed.circulars) ? parsed.circulars : [])
+        .map((item, index) => {
+          const parsedDeadline = typeof item.deadlineDate === 'string' ? parseNoticeDate(item.deadlineDate) : null;
+          if (!parsedDeadline || !noticeDates.includes(parsedDeadline) || parsedDeadline < today) return null;
+          const daysLeft = Math.ceil((Date.parse(parsedDeadline) - Date.parse(today)) / 86400000);
+          const organization = useEvidence(item.organization);
+          const postName = useEvidence(item.postName);
+          const code = useEvidence(item.circularCode);
+          const requirements = Array.isArray(item.requirementsBullets)
+            ? item.requirementsBullets.filter((value): value is string =>
+                typeof value === 'string' && evidence.includes(noticeEvidenceKey(value)))
+            : [];
+          return {
+            id: 'job-notice-' + parsedDeadline.replace(/-/g, '') + '-' + index,
+            organization,
+            postName,
+            vacancies: useEvidence(item.vacancies),
+            salaryScale: useEvidence(item.salaryScale),
+            qualification: useEvidence(item.qualification),
+            ageLimit: useEvidence(item.ageLimit),
+            publishedDate: '',
+            deadlineDate: parsedDeadline,
+            circularStatus: daysLeft <= 7 ? 'Closing Soon' : 'New Live',
+            category: 'Other Govt',
+            educationLevel: 'Not specified',
+            applyUrl: officialUrls[0],
+            circularUrl: officialUrls[0],
+            circularCode: code === notSpecified ? 'OFFICIAL-NOTICE' : code,
+            circularSummary: 'পেস্ট করা সরকারি বিজ্ঞপ্তি থেকে তথ্য নেওয়া হয়েছে। যেসব তথ্য মূল লেখায় হুবহু মেলেনি, সেগুলো দেখানো হয়নি।',
+            requirementsBullets: [
+              'তথ্যসূত্র: ব্যবহারকারীর দেওয়া notice text এবং তার মধ্যে থাকা official government URL।',
+              ...requirements,
+              'আবেদনের আগে মূল PDF/ওয়েব বিজ্ঞপ্তির সঙ্গে সব তথ্য মিলিয়ে নিন।',
+            ],
+            feeInfo: useEvidence(item.feeInfo),
+            relatedExamTrack: 'All',
+            groundingSources: officialUrls.map((uri) => ({ title: 'Official notice source', uri })),
+          };
         })
-        .slice(0, targetCount)
-        .map((item, index) => ({
-          id: 'book-' + mode + '-' + Date.now() + '-' + index,
-          subject: typeof item.subject === 'string' ? item.subject : (subjectName || 'General'),
-          question: String(item.question).trim(),
-          options: (item.options as string[]).map((value) => String(value).trim()),
-          correctIndex: Number(item.correctIndex),
-          explanation: String(item.explanation).trim(),
-        }));
-      res.json({ questions, requested: targetCount, returned: questions.length, sourceBased: true });
+        .filter((item): item is NonNullable<typeof item> => Boolean(item));
+      if (circulars.length === 0) {
+        res.status(422).json({ error: 'পেস্ট করা নোটিশে মেলা official deadline পাওয়া যায়নি। কোনো তারিখ অনুমান করে circular যোগ করা হয়নি।' });
+        return;
+      }
+      res.json({ circulars, fetchedAt: new Date().toISOString(), source: 'pasted-official-notice' });
     } catch (err) {
       const { status, message } = extractErrorMessage(err);
       res.status(status).json({ error: message });
