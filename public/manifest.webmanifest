@@ -1,0 +1,11 @@
+{
+  "name": "BCS Man — Offline Exam Preparation",
+  "short_name": "BCS Man",
+  "description": "BCS, Primary, NTRCA and government job preparation with offline PDFs and practice tests.",
+  "lang": "bn-BD",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#047857",
+  "icons": []
+}
