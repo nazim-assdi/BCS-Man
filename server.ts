@@ -55,7 +55,7 @@ function getGeminiClient(req: express.Request): GoogleGenAI {
 function setGeminiCookie(res: express.Response, apiKey: string): void {
   const attributes = [
     GEMINI_COOKIE + '=' + encodeURIComponent(apiKey),
-    'Path=/',
+    'Path=/api',
     'HttpOnly',
     'SameSite=Strict',
     'Max-Age=' + COOKIE_MAX_AGE_SECONDS,
@@ -65,7 +65,7 @@ function setGeminiCookie(res: express.Response, apiKey: string): void {
 }
 
 function clearGeminiCookie(res: express.Response): void {
-  const attributes = [GEMINI_COOKIE + '=', 'Path=/', 'HttpOnly', 'SameSite=Strict', 'Max-Age=0'];
+  const attributes = [GEMINI_COOKIE + '=', 'Path=/api', 'HttpOnly', 'SameSite=Strict', 'Max-Age=0'];
   if (isProduction) attributes.push('Secure');
   res.setHeader('Set-Cookie', attributes.join('; '));
 }
