@@ -57,8 +57,8 @@ function asciiDigits(value: string): string {
 
 function parseNoticeDate(value: string): string | null {
   const text = asciiDigits(value).trim();
-  const iso = text.match(/(20\\d{2})-(\\d{1,2})-(\\d{1,2})/);
-  const dmy = text.match(/(\\d{1,2})[\\/.\\-](\\d{1,2})[\\/.\\-](20\\d{2})/);
+  const iso = text.match(/(20\d{2})-(\d{1,2})-(\d{1,2})/);
+  const dmy = text.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](20\d{2})/);
   let year = 0;
   let month = 0;
   let day = 0;
@@ -67,7 +67,7 @@ function parseNoticeDate(value: string): string | null {
   } else if (dmy) {
     day = Number(dmy[1]); month = Number(dmy[2]); year = Number(dmy[3]);
   } else {
-    const named = text.match(/(\\d{1,2})[\\s-]+([A-Za-z]{3,9})[\\s,-]+(20\\d{2})/);
+    const named = text.match(/(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s,-]+(20\d{2})/);
     if (!named) return null;
     const months: Record<string, number> = {
       jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
@@ -84,7 +84,7 @@ function parseNoticeDate(value: string): string | null {
 }
 
 function noticeEvidenceKey(value: string): string {
-  return asciiDigits(value).normalize('NFKC').toLocaleLowerCase().replace(/[\\s.,:;()[\\]{}\\-–—/\\\\|]+/g, '');
+  return asciiDigits(value).normalize('NFKC').toLocaleLowerCase().replace(/[\s.,:;()[\]{}\-–—/\\|]+/g, '');
 }
 
 function isOfficialJobUrl(value: string): boolean {
@@ -451,10 +451,10 @@ async function startServer() {
       }
 
       const rawText = rawCircularText.trim().slice(0, 30000);
-      const officialUrls = [...new Set((rawText.match(/https?:\\/\\/[^\\s<>"')\\]]+/g) || [])
+      const officialUrls = [...new Set((rawText.match(/https?:\/\/[^\s<>"')\]]+/g) || [])
         .map((value) => value.replace(/[.,;]+$/, ''))
         .filter(isOfficialJobUrl))];
-      const rawDateMatches = rawText.match(/(?:20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]20\\d{2}|\\d{1,2}[\\s-]+[A-Za-z]{3,9}[\\s,-]+20\\d{2}|[০-৯]{1,2}[-/.][০-৯]{1,2}[-/.]২০[০-৯]{2})/g) || [];
+      const rawDateMatches = rawText.match(/(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|\d{1,2}[\s-]+[A-Za-z]{3,9}[\s,-]+20\d{2}|[০-৯]{1,2}[-/.][০-৯]{1,2}[-/.]২০[০-৯]{2})/g) || [];
       const noticeDates = [...new Set(rawDateMatches.map(parseNoticeDate).filter((value): value is string => Boolean(value)))];
       if (officialUrls.length === 0 || noticeDates.length === 0) {
         res.status(422).json({
@@ -474,7 +474,7 @@ async function startServer() {
           'Return Bangla text. Dates must be YYYY-MM-DD.',
           'PASTED NOTICE:',
           rawText,
-        ].join('\\n\\n'),
+        ].join('\n\n'),
         config: {
           systemInstruction: 'You are an extractive notice parser, not a job-ad writer. Only copy details explicitly stated in the source. Do not use general rules, defaults, memory or internet assumptions. Accuracy overrides completeness.',
           responseMimeType: 'application/json',
