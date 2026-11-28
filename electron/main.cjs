@@ -1,7 +1,7 @@
 'use strict';
 
 const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
-const { fork } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const path = require('node:path');
 
 const PORT = Number(process.env.BCS_DESKTOP_PORT || 43189);
@@ -32,10 +32,8 @@ function waitForServer(timeoutMs = 20000) {
 
 function startLocalServer() {
   const serverFile = path.join(app.getAppPath(), 'dist-electron', 'server.mjs');
-  serverProcess = fork(serverFile, [], {
+  serverProcess = spawn(process.execPath, [serverFile], {
     cwd: app.getPath('userData'),
-    execPath: process.execPath,
-    execArgv: [],
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
