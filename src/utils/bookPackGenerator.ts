@@ -2,7 +2,6 @@ import { apiFetch } from './apiClient';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PracticeMcq, SubjectPdfResource } from '../types/bcs';
-import { apiFetch } from './apiClient';
 import { readOfflineBookPack, saveOfflineBookPack, type OfflineBookQuestionPack } from './offlineBookPackStore';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
