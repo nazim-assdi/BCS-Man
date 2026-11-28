@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Native desktop/mobile build outputs
+release/
+dist-electron/
+android/
+*.apk
+*.aab

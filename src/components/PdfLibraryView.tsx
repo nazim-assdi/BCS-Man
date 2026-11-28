@@ -32,6 +32,8 @@ import {
   mergePastQuestionArchives,
 } from '../utils/bcsEngine';
 import { PdfReaderModal, type PdfReaderTab } from './PdfReaderModal';
+import { OfficialStudySources } from './OfficialStudySources';
+import { BulkBookPackBuilder } from './BulkBookPackBuilder';
 
 interface PdfLibraryViewProps {
   savedPdfIds: string[];
@@ -196,6 +198,8 @@ export function PdfLibraryView({
 
   return (
     <div className="space-y-6">
+      <BulkBookPackBuilder />
+      <OfficialStudySources />
       {/* Editorial Hero Split */}
       <section className="grid grid-cols-1 gap-6 overflow-hidden rounded-2xl border border-slate-200 bg-white lg:grid-cols-12 lg:items-stretch dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col justify-between p-6 sm:p-8 lg:col-span-7">
@@ -204,10 +208,10 @@ export function PdfLibraryView({
               All 9 Subjects + 10th–46th BCS, Primary, NTRCA &amp; Bank Solved Archives
             </p>
             <h1 className="mt-1 font-bangla text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white [text-wrap:balance]">
-              অরিজিনাল PDF বই ও উত্তরসহ বিগত প্রশ্ন লাইব্রেরি
+              Offline PDF Study Library & Question Bank
             </h1>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Includes <strong className="text-slate-900 dark:text-white">{ALL_SUBJECT_PDFS.length}</strong> full multi-page downloadable <span className="font-mono text-xs">.pdf</span> books alongside <strong className="text-slate-900 dark:text-white">{allMergedPastQuestions.length}+</strong> verified past exam questions with answers &amp; Bangla explanations—plus live online search to add even more exam papers.
+              এই device-এ bundled <strong className="text-slate-900 dark:text-white">{ALL_SUBJECT_PDFS.length}</strong>টি PDF note ও question-bank file offline পড়ুন। প্রতিটি বই থেকে আলাদা ৫০০ Quiz এবং ৫০০ Mock pack তৈরি করে offline save করা যাবে।
             </p>
           </div>
 

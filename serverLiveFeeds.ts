@@ -1,8 +1,6 @@
 import type {
   DailyUpdateCategory,
   DailyUpdateItem,
-  EducationLevel,
-  JobCategory,
   JobCircularItem,
 } from './src/types/bcs';
 
@@ -42,7 +40,7 @@ export function parseRssXmlToEntries(xml: string, limit: number = 8): ParsedRssE
     const rawSource = block.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1] ?? '';
 
     const fullTitle = decodeHtmlEntities(rawTitle);
-    if (!fullTitle || !rawLink) continue;
+    if (!fullTitle || !rawLink || !rawPub) continue;
 
     // Split trailing "- Publisher Name" from Google News titles if source tag missing
     let cleanTitle = fullTitle;
@@ -55,10 +53,9 @@ export function parseRssXmlToEntries(xml: string, limit: number = 8): ParsedRssE
       }
     }
 
-    const parsedDate = rawPub ? new Date(rawPub) : new Date();
-    const pubDateIso = Number.isNaN(parsedDate.getTime())
-      ? new Date().toISOString().slice(0, 10)
-      : parsedDate.toISOString().slice(0, 10);
+    const parsedDate = new Date(rawPub);
+    if (Number.isNaN(parsedDate.getTime())) continue;
+    const pubDateIso = parsedDate.toISOString().slice(0, 10);
 
     entries.push({
       title: cleanTitle,
@@ -94,85 +91,6 @@ export async function fetchGoogleNewsRss(query: string, lang: 'bn' | 'en' = 'bn'
   }
 }
 
-export function inferJobDetailsFromTitle(title: string): {
-  category: JobCategory;
-  educationLevel: EducationLevel;
-  salaryScale: string;
-  applyUrl: string;
-  qualification: string;
-  ageLimit: string;
-} {
-  const lower = title.toLowerCase();
-  if (lower.includes('ব্যাংক') || lower.includes('bank')) {
-    return {
-      category: 'Bank',
-      educationLevel: 'Graduate',
-      salaryScale: '২২,০০০–৫৩,০৬০ (গ্রেড-৯) / ১৬,০০০–৩৮,৬৪০ (গ্রেড-১০)',
-      applyUrl: 'https://erecruitment.bb.org.bd',
-      qualification: 'স্নাতকোত্তর বা ৪ বছর মেয়াদি স্নাতক (সম্মান)',
-      ageLimit: 'সর্বোচ্চ ৩২ বছর',
-    };
-  }
-  if (lower.includes('শিক্ষক') || lower.includes('ntrca') || lower.includes('প্রাথমিক') || lower.includes('বিশ্ববিদ্যালয়')) {
-    return {
-      category: 'Education',
-      educationLevel: 'Graduate',
-      salaryScale: '২২,০০০–৫৩,০৬০ (প্রভাষক গ্রেড-৯) | ১৬,০০০–৩৮,৬৪০ (গ্রেড-১০) | ১১,০০০–২৬,৫৯০ (গ্রেড-১৩)',
-      applyUrl: lower.includes('ntrca') ? 'https://ntrca.gov.bd' : 'https://dpe.gov.bd',
-      qualification: 'সংশ্লিষ্ট বিষয়ে স্নাতক/স্নাতকোত্তর',
-      ageLimit: lower.includes('ntrca') ? 'সর্বোচ্চ ৩৫ বছর' : '১৮ থেকে ৩২ বছর',
-    };
-  }
-  if (lower.includes('বিসিএস') || lower.includes('bpsc') || lower.includes('পিএসসি')) {
-    return {
-      category: 'BCS & Cadre',
-      educationLevel: 'BCS',
-      salaryScale: '২২,০০০–৫৩,০৬০ টাকা (গ্রেড-৯, জাতীয় বেতন স্কেল ২০১৫)',
-      applyUrl: 'https://bpsc.teletalk.com.bd',
-      qualification: 'স্নাতক বা স্নাতকোত্তর ডিগ্রি',
-      ageLimit: '২১ থেকে ৩২ বছর',
-    };
-  }
-  if (lower.includes('পুলিশ') || lower.includes('সেনা') || lower.includes('নৌ') || lower.includes('বিমান') || lower.includes('আনসার') || lower.includes('বিজিবি')) {
-    return {
-      category: 'Defence & Law',
-      educationLevel: lower.includes('এসএসসি') ? 'SSC / Diploma' : 'HSC',
-      salaryScale: '১৬,০০০–৩৮,৬৪০ (গ্রেড-১০) / ৯,০০০–২১,৮০০ (গ্রেড-১৭)',
-      applyUrl: 'https://alljobs.teletalk.com.bd',
-      qualification: 'বিজ্ঞপ্তি অনুযায়ী এসএসসি/এইচএসসি/স্নাতক',
-      ageLimit: '১৮ থেকে ৩০/৩২ বছর',
-    };
-  }
-  if (lower.includes('পানি উন্নয়ন') || lower.includes('স্বাস্থ্য') || lower.includes('প্রকৌশল') || lower.includes('রেলওয়ে') || lower.includes('বিদ্যুৎ')) {
-    return {
-      category: 'Technical & Health',
-      educationLevel: lower.includes('এসএসসি') ? 'SSC / Diploma' : lower.includes('এইচএসসি') ? 'HSC' : 'Graduate',
-      salaryScale: '২২,০০০–৫৩,০৬০ (গ্রেড-৯) / ১৬,০০০–৩৮,৬৪০ (গ্রেড-১০) / ৯,৩০০–২২,৪৯০ (গ্রেড-১৬)',
-      applyUrl: 'https://alljobs.teletalk.com.bd',
-      qualification: 'বিজ্ঞপ্তি অনুযায়ী সংশ্লিষ্ট ডিগ্রি / ডিপ্লোমা / এইচএসসি',
-      ageLimit: '১৮ থেকে ৩২ বছর',
-    };
-  }
-  if (lower.includes('এসএসসি') || lower.includes('৮ম শ্রেণি')) {
-    return {
-      category: 'Ministry',
-      educationLevel: 'SSC / Diploma',
-      salaryScale: '৯,৩০০–২২,৪৯০ (গ্রেড-১৬) / ৮,২৫০–২০,০১০ (গ্রেড-২০)',
-      applyUrl: 'https://alljobs.teletalk.com.bd',
-      qualification: 'অষ্টম শ্রেণি / এসএসসি / সমমান পাস',
-      ageLimit: '১৮ থেকে ৩২ বছর',
-    };
-  }
-  return {
-    category: 'Ministry',
-    educationLevel: 'HSC',
-    salaryScale: '১১,০০০–২৬,৫৯০ (গ্রেড-১৩) / ৯,৩০০–২২,৪৯০ (গ্রেড-১৬) / ৮,২৫০–২০,০১০ (গ্রেড-২০)',
-    applyUrl: 'https://alljobs.teletalk.com.bd',
-    qualification: 'স্নাতক / এইচএসসি / এসএসসি (পদভেদে)',
-    ageLimit: '১৮ থেকে ৩২ বছর',
-  };
-}
-
 export async function fetchLiveDailyUpdatesFromWeb(
   categoryType: DailyUpdateCategory | 'All' = 'All',
   focusTopic?: string
@@ -199,26 +117,17 @@ export async function fetchLiveDailyUpdatesFromWeb(
       date: top.pubDateIso,
       categoryType: 'Daily Education',
       titleBn: top.title,
-      titleEn: `Live BD Education Briefing · ${top.sourceName} (${top.pubDateIso})`,
+      titleEn: `Live Education Headlines · ${top.sourceName} (${top.pubDateIso})`,
       source: top.sourceName,
       sourceUrl: top.link,
       readMinutes: 3,
-      summaryPoints: eduEntries.slice(0, 4).map((e) => `${e.title} (${e.sourceName}, ${e.pubDateIso})`),
+      summaryPoints: ['এগুলো live সংবাদ-শিরোনাম; বিস্তারিত তথ্যের জন্য মূল প্রতিবেদন খুলুন।', ...eduEntries.slice(0, 3).map((e) => `${e.title} (${e.sourceName}, ${e.pubDateIso})`)],
       syllabusTags: ['Education', 'BangladeshAffairs'],
       groundingSources: eduEntries.slice(0, 4).map((e) => ({
         title: `${e.sourceName}: ${e.title.slice(0, 55)}`,
         uri: e.link,
       })),
-      practiceMcqs: [
-        {
-          id: `du-live-edu-mcq-${Date.now()}`,
-          subject: 'Bangladesh Affairs',
-          question: 'বাংলাদেশে বেসরকারি স্কুল-কলেজের শিক্ষক নিবন্ধন পরীক্ষা কোন সংস্থা পরিচালনা করে?',
-          options: ['BPSC', 'NTRCA', 'DPE', 'NCTB'],
-          correctIndex: 1,
-          explanation: 'NTRCA (Non-Government Teachers’ Registration and Certification Authority) বেসরকারি শিক্ষক নিবন্ধন পরীক্ষা পরিচালনা করে।',
-        },
-      ],
+      practiceMcqs: [],
     });
   }
 
@@ -229,104 +138,154 @@ export async function fetchLiveDailyUpdatesFromWeb(
       date: top.pubDateIso,
       categoryType: 'Current Affairs',
       titleBn: top.title,
-      titleEn: `Live Bangladesh Current Affairs · ${top.sourceName} (${top.pubDateIso})`,
+      titleEn: `Live Current Affairs Headlines · ${top.sourceName} (${top.pubDateIso})`,
       source: top.sourceName,
       sourceUrl: top.link,
       readMinutes: 3,
-      summaryPoints: caEntries.slice(0, 4).map((e) => `${e.title} (${e.sourceName}, ${e.pubDateIso})`),
+      summaryPoints: ['এগুলো live সংবাদ-শিরোনাম; বিস্তারিত তথ্যের জন্য মূল প্রতিবেদন খুলুন।', ...caEntries.slice(0, 3).map((e) => `${e.title} (${e.sourceName}, ${e.pubDateIso})`)],
       syllabusTags: ['BangladeshAffairs', 'Economy'],
       groundingSources: caEntries.slice(0, 4).map((e) => ({
         title: `${e.sourceName}: ${e.title.slice(0, 55)}`,
         uri: e.link,
       })),
-      practiceMcqs: [
-        {
-          id: `du-live-ca-mcq-${Date.now()}`,
-          subject: 'Bangladesh Affairs',
-          question: 'বাংলাদেশের সংবিধানের কোন অনুচ্ছেদে সরকারি কর্ম কমিশন (BPSC) গঠনের কথা বলা হয়েছে?',
-          options: ['অনুচ্ছেদ ১১৮', 'অনুচ্ছেদ ১২৭', 'অনুচ্ছেদ ১৩৭', 'অনুচ্ছেদ ১৪১'],
-          correctIndex: 2,
-          explanation: 'সংবিধানের ১৩৭ অনুচ্ছেদে বাংলাদেশ সরকারি কর্ম কমিশন (BPSC) প্রতিষ্ঠার বিধান রয়েছে।',
-        },
-      ],
+      practiceMcqs: [],
     });
   }
 
   return results;
 }
 
+
+function normalizeBanglaDigits(value: string): string {
+  const bn = '০১২৩৪৫৬৭৮৯';
+  return value.replace(/[০-৯]/g, (digit) => String(bn.indexOf(digit)));
+}
+
+function parseTeletalkDate(value: string): string | null {
+  const text = normalizeBanglaDigits(value).trim();
+  const numeric = text.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](20\d{2})/);
+  if (numeric) {
+    const day = Number(numeric[1]);
+    const month = Number(numeric[2]);
+    const year = Number(numeric[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
+      return date.toISOString().slice(0, 10);
+    }
+  }
+  const named = text.match(/(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s,-]+(20\d{2})/);
+  if (named) {
+    const months: Record<string, number> = {
+      jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
+      may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8,
+      september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
+    };
+    const month = months[named[2].toLowerCase()];
+    if (month !== undefined) {
+      const day = Number(named[1]);
+      const year = Number(named[3]);
+      const date = new Date(Date.UTC(year, month, day));
+      if (date.getUTCFullYear() === year && date.getUTCMonth() === month && date.getUTCDate() === day) {
+        return date.toISOString().slice(0, 10);
+      }
+    }
+  }
+  return null;
+}
+
+function extractHtmlText(input: string): string {
+  return decodeHtmlEntities(input.replace(/<\/(?:td|th|p|div|span|li)>/gi, ' '));
+}
+
 export async function fetchLiveGovtJobsFromWeb(sectorFocus?: string): Promise<JobCircularItem[]> {
-  const normalizedFocus = (sectorFocus || '').trim();
-  const isAllSectors = !normalizedFocus || normalizedFocus === 'All' || normalizedFocus.startsWith('All Govt');
-  const query = isAllSectors
-    ? 'সরকারি চাকরি নিয়োগ বিজ্ঞপ্তি বাংলাদেশ OR বিসিএস OR মন্ত্রণালয় OR পানি উন্নয়ন বোর্ড OR এনটিআরসিএ'
-    : `${normalizedFocus} সরকারি চাকরি নিয়োগ বিজ্ঞপ্তি বাংলাদেশ`;
-
-  const entries = await fetchGoogleNewsRss(query, 'bn', 10);
-  const now = Date.now();
-  const defaultDeadline = new Date(now + 18 * 86400000).toISOString().slice(0, 10);
-
-  const privateExcludeKeywords = [
-    'আল-আরাফাহ',
-    'ব্র্যাক ব্যাংক',
-    'সিটি ব্যাংক',
-    'প্রাইম ব্যাংক',
-    'মিউচুয়াল ট্রাস্ট',
-    'ইস্টার্ন ব্যাংক',
-    'ঢাকা ব্যাংক',
-    'বিকাশ',
-    'নগদ লিমিটেড',
-    'দারাজ',
-    'ওয়ালটন',
-    'প্রাণ-আরএফএল',
-    'আকিজ',
-    'বসুন্ধরা গ্রুপ',
-    'স্কয়ার ফার্মা',
-  ];
-
-  return entries
-    .filter((e) => {
-      const t = e.title;
-      const isPrivateAd = privateExcludeKeywords.some((kw) => t.includes(kw));
-      if (isPrivateAd) return false;
-      return (
-        t.includes('নিয়োগ') ||
-        t.includes('চাকরি') ||
-        t.includes('বিসিএস') ||
-        t.includes('পদ') ||
-        t.includes('বিজ্ঞপ্তি')
-      );
-    })
-    .slice(0, 4)
-    .map((entry, idx) => {
-      const inferred = inferJobDetailsFromTitle(entry.title);
-      const vacancyMatch = entry.title.match(/([\d০-৯]+)\s*(?:টি|জন|শূন্য|পদ)/);
-      const vacancies = vacancyMatch ? `${vacancyMatch[0]} (সূত্র: ${entry.sourceName})` : `বিজ্ঞপ্তি অনুযায়ী (${entry.sourceName})`;
-      return {
-        id: `job-live-${entry.pubDateIso}-${idx}-${Math.abs(entry.title.length)}`,
-        organization: `${entry.sourceName} · লাইভ সরকারি নিয়োগ আপডেট`,
-        postName: entry.title,
-        vacancies,
-        salaryScale: inferred.salaryScale,
-        qualification: inferred.qualification,
-        ageLimit: inferred.ageLimit,
-        publishedDate: entry.pubDateIso,
-        deadlineDate: defaultDeadline,
-        circularStatus: 'New Live',
-        category: inferred.category,
-        educationLevel: inferred.educationLevel,
-        applyUrl: inferred.applyUrl,
-        circularUrl: entry.link,
-        circularCode: `LIVE-${entry.pubDateIso.replace(/-/g, '')}-${idx + 1}`,
-        relatedExamTrack: inferred.category === 'Bank' ? 'Bank & Govt' : inferred.category === 'Education' ? 'NTRCA' : 'BCS',
-        circularSummary: `${entry.title} — প্রকাশিত: ${entry.pubDateIso} (${entry.sourceName})। পূর্ণাঙ্গ বিজ্ঞপ্তি, পদসংখ্যা ও আবেদন লিংক নিচের Verified Circular Link-এ দেওয়া আছে।`,
-        requirementsBullets: [
-          `মূল সংবাদ/বিজ্ঞপ্তি সূত্র: ${entry.sourceName} (${entry.pubDateIso})।`,
-          `জাতীয় বেতন স্কেল ২০১৫ অনুযায়ী প্রযোজ্য গ্রেড: ${inferred.salaryScale}।`,
-          `সরাসরি অফিসিয়াল পোর্টাল অথবা সংবাদ লিংক থেকে পূর্ণাঙ্গ PDF/বিজ্ঞপ্তি যাচাই করে আবেদন করুন।`,
-        ],
-        feeInfo: 'বিজ্ঞপ্তি অনুযায়ী (Teletalk SMS / ব্যাংক ড্রাফট)',
-        groundingSources: [{ title: `Read Full Notice (${entry.sourceName})`, uri: entry.link }],
-      };
+  const url = 'https://vas.teletalk.com.bd/clientLivejobs.php';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BCSMan/2.0)' },
     });
+    if (!response.ok) return [];
+    const html = await response.text();
+    const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+    const results: JobCircularItem[] = [];
+
+    for (const rowMatch of rows) {
+      const row = rowMatch[1];
+      const cells = [...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)]
+        .map((cell) => extractHtmlText(cell[1]).trim())
+        .filter(Boolean);
+      if (cells.length < 2) continue;
+
+      const links = [...row.matchAll(/<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+        .map((match) => {
+          try {
+            const href = new URL(decodeHtmlEntities(match[1]), url);
+            if (href.protocol === 'http:') href.protocol = 'https:';
+            return { href, label: extractHtmlText(match[2]).trim() };
+          } catch {
+            return null;
+          }
+        })
+        .filter((item): item is { href: URL; label: string } =>
+          Boolean(item && ['http:', 'https:'].includes(item.href.protocol) && item.href.hostname.endsWith('.teletalk.com.bd'))
+        );
+      if (links.length === 0) continue;
+
+      const rowText = cells.join(' ');
+      const dateMatches = [...rowText.matchAll(/(?:\d{1,2}[\/.\-]\d{1,2}[\/.\-]20\d{2}|\d{1,2}[\s-]+[A-Za-z]{3,9}[\s,-]+20\d{2}|[০-৯]{1,2}[\/.\-][০-৯]{1,2}[\/.\-]২০[০-৯]{2})/g)]
+        .map((match) => parseTeletalkDate(match[0]))
+        .filter((date): date is string => Boolean(date));
+      const uniqueDates = [...new Set(dateMatches)].sort();
+      const deadlineDate = uniqueDates.at(-1);
+      const applicationStartDate = uniqueDates.length > 1 ? uniqueDates[0] : undefined;
+      if (!deadlineDate || deadlineDate < today) continue;
+
+      const organization = cells.find((cell) => !/^\d+$/.test(cell) && !parseTeletalkDate(cell)) || links[0].label || 'সরকারি প্রতিষ্ঠান';
+      const applyUrl = links[0].href.toString();
+      const hostSlug = links[0].href.hostname.split('.')[0];
+      const statusText = /closing|last date|শেষ/i.test(rowText) ? 'Closing Soon' : 'New Live';
+      const daysLeft = Math.ceil((Date.parse(deadlineDate) - Date.parse(today)) / 86400000);
+      results.push({
+        id: 'job-teletalk-' + hostSlug + '-' + deadlineDate,
+        organization,
+        postName: 'সরকারি নিয়োগ বিজ্ঞপ্তি — ' + organization,
+        vacancies: 'মূল বিজ্ঞপ্তিতে যাচাই করুন',
+        salaryScale: 'মূল বিজ্ঞপ্তিতে যাচাই করুন',
+        qualification: 'মূল বিজ্ঞপ্তিতে যাচাই করুন',
+        ageLimit: 'মূল বিজ্ঞপ্তিতে যাচাই করুন',
+        publishedDate: '',
+        applicationStartDate,
+        deadlineDate,
+        circularStatus: daysLeft <= 7 ? 'Closing Soon' : statusText,
+        category: 'Other Govt',
+        educationLevel: 'Not specified',
+        applyUrl,
+        circularUrl: applyUrl,
+        circularCode: 'TELETALK-' + hostSlug.toUpperCase(),
+        relatedExamTrack: 'All',
+        circularSummary: 'এই নিয়োগটি Teletalk-এর সরকারি live-job তালিকায় পাওয়া গেছে। পদ, যোগ্যতা, বেতন, ফি ও অন্যান্য শর্ত মূল বিজ্ঞপ্তিতে যাচাই করুন।',
+        requirementsBullets: [
+          'তালিকার উৎস: Teletalk সরকারি live-job পোর্টাল।',
+          'যোগ্যতা, পদসংখ্যা, বয়স, বেতন ও ফি এখানে অনুমান করে দেখানো হচ্ছে না।',
+          'আবেদনের আগে মূল বিজ্ঞপ্তির PDF এবং সংশ্লিষ্ট Teletalk পোর্টালের তারিখ মিলিয়ে নিন।',
+        ],
+        feeInfo: 'মূল বিজ্ঞপ্তিতে যাচাই করুন',
+        groundingSources: [{ title: 'Teletalk Official Live Jobs', uri: url }, { title: 'Apply / Notice Portal', uri: applyUrl }],
+      });
+    }
+
+    const seen = new Set<string>();
+    return results.filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    }).slice(0, 30);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -1,12 +1,13 @@
+import { apiFetch } from './utils/apiClient';
 import { useEffect, useState } from 'react';
 import { DailyUpdateView } from './components/DailyUpdateView';
+import { GeminiApiSettings } from './components/GeminiApiSettings';
 import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { JobCircularsView } from './components/JobCircularsView';
 import { PdfLibraryView } from './components/PdfLibraryView';
 import { PremiumModal } from './components/PremiumModal';
 import { StudyExamView } from './components/StudyExamView';
-import { INITIAL_DAILY_UPDATES, INITIAL_JOB_CIRCULARS } from './data/bcsData';
 import type {
   AppTab,
   DailyUpdateItem,
@@ -27,6 +28,8 @@ const STORAGE_KEYS = {
   solvedStats: 'bcsman_solved_stats_v1',
   dailyGoal: 'bcsman_daily_goal_v1',
   onlinePastQs: 'bcsman_online_past_qs_v1',
+  dailyUpdates: 'bcsman_daily_updates_v1',
+  jobCirculars: 'bcsman_job_circulars_v1',
 };
 
 function readJsonStorage<T>(key: string, fallback: T): T {
@@ -39,8 +42,19 @@ function readJsonStorage<T>(key: string, fallback: T): T {
   }
 }
 
+
+function getBangladeshTodayIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
+  const [showGeminiSettings, setShowGeminiSettings] = useState(false);
   const [studySubTab, setStudySubTab] = useState<StudySubTab>('subjects');
   const [requestedExamTrack, setRequestedExamTrack] = useState<ExamTrack | null>(null);
 
@@ -49,8 +63,14 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
-  const [dailyUpdates, setDailyUpdates] = useState<DailyUpdateItem[]>(INITIAL_DAILY_UPDATES);
-  const [jobCirculars, setJobCirculars] = useState<JobCircularItem[]>(INITIAL_JOB_CIRCULARS);
+  const [dailyUpdates, setDailyUpdates] = useState<DailyUpdateItem[]>(() =>
+    readJsonStorage<DailyUpdateItem[]>(STORAGE_KEYS.dailyUpdates, [])
+  );
+  const [jobCirculars, setJobCirculars] = useState<JobCircularItem[]>(() =>
+    readJsonStorage<JobCircularItem[]>(STORAGE_KEYS.jobCirculars, []).filter(
+      (job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()
+    )
+  );
 
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() =>
     readJsonStorage<string[]>(STORAGE_KEYS.bookmarks, ['du-2026-11-27-1'])
@@ -115,6 +135,25 @@ export default function App() {
   }, [bookmarkedIds]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.dailyUpdates, JSON.stringify(dailyUpdates.slice(0, 100)));
+    } catch {
+      // Retain in-memory updates if the browser storage quota is exceeded.
+    }
+  }, [dailyUpdates]);
+
+  useEffect(() => {
+    try {
+      const activeJobs = jobCirculars.filter(
+        (job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()
+      );
+      window.localStorage.setItem(STORAGE_KEYS.jobCirculars, JSON.stringify(activeJobs));
+    } catch {
+      // Retain in-memory circulars if the browser storage quota is exceeded.
+    }
+  }, [jobCirculars]);
+
+  useEffect(() => {
     window.localStorage.setItem(STORAGE_KEYS.savedPdfs, JSON.stringify(savedPdfIds));
   }, [savedPdfIds]);
 
@@ -139,10 +178,11 @@ export default function App() {
     let active = true;
     async function syncLiveFeeds() {
       const [updatesRes, jobsRes] = await Promise.allSettled([
-        fetch('/api/live/daily-updates').then((r) => (r.ok ? r.json() : null)),
-        fetch('/api/live/jobs').then((r) => (r.ok ? r.json() : null)),
+        apiFetch('/api/live/daily-updates').then((r) => (r.ok ? r.json() : null)),
+        apiFetch('/api/live/jobs').then((r) => (r.ok ? r.json() : null)),
       ]);
       if (!active) return;
+      setJobCirculars((prev) => prev.filter((job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()));
 
       if (updatesRes.status === 'fulfilled' && Array.isArray(updatesRes.value?.updates) && updatesRes.value.updates.length > 0) {
         const incoming = updatesRes.value.updates as DailyUpdateItem[];
@@ -156,15 +196,19 @@ export default function App() {
       if (jobsRes.status === 'fulfilled' && Array.isArray(jobsRes.value?.circulars) && jobsRes.value.circulars.length > 0) {
         const incoming = jobsRes.value.circulars as JobCircularItem[];
         setJobCirculars((prev) => {
-          const seen = new Set(prev.map((j) => j.postName.trim()));
-          const fresh = incoming.filter((j) => !seen.has(j.postName.trim()));
-          return fresh.length > 0 ? [...fresh, ...prev] : prev;
+          const seen = new Set(prev.map((j) => j.circularUrl || j.id));
+          const fresh = incoming.filter((j) => !seen.has(j.circularUrl || j.id));
+          return (fresh.length > 0 ? [...fresh, ...prev] : prev).filter(
+            (job) => Boolean(job.deadlineDate) && job.deadlineDate >= getBangladeshTodayIso()
+          );
         });
       }
     }
     void syncLiveFeeds();
+    const refreshTimer = window.setInterval(() => void syncLiveFeeds(), 6 * 60 * 60 * 1000);
     return () => {
       active = false;
+      window.clearInterval(refreshTimer);
     };
   }, []);
 
@@ -249,7 +293,9 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => handleNavigate(tab)}
         onStartMockTest={() => handleNavigate('study-exam', 'mock-test')}
+        onOpenApiSettings={() => setShowGeminiSettings(true)}
       />
+      <GeminiApiSettings open={showGeminiSettings} onClose={() => setShowGeminiSettings(false)} />
 
       <main className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6 md:pb-12 lg:px-8">
         {activeTab === 'dashboard' && (

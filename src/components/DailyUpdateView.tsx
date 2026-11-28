@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiClient';
 import { useMemo, useState } from 'react';
 import {
   Bookmark,
@@ -101,7 +102,7 @@ export function DailyUpdateView({
     setAiLoading(true);
     setAiError(null);
     try {
-      const resp = await fetch('/api/gemini/daily-update', {
+      const resp = await apiFetch('/api/gemini/daily-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -142,13 +143,13 @@ export function DailyUpdateView({
         <div className="flex flex-col justify-between p-6 sm:p-8 lg:col-span-7">
           <div>
             <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              AI-Curated Current Affairs &amp; Daily Education Desk
+              Live headlines + source-linked study briefings
             </p>
             <h1 className="mt-1 font-bangla text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white [text-wrap:balance]">
               আজকের আপডেট ও ডেইলি এডুকেশন (AI Daily Update)
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Daily Bangladesh &amp; international current affairs alongside official BPSC, Primary, NTRCA, NCTB &amp; university education briefings with instant wrong-answer MCQ feedback.
+              বাংলাদেশ ও আন্তর্জাতিক সংবাদ, শিক্ষা-সংক্রান্ত ঘোষণা এবং মূল সূত্রের link এক জায়গায়। শুধু headline থেকে কোনো তথ্য বা quiz answer অনুমান করা হয় না।
             </p>
           </div>
 
@@ -209,7 +210,7 @@ export function DailyUpdateView({
         </div>
       </section>
 
-      {/* AI Live Daily Update & Education Generator */}
+      {/* Source-linked Daily Update & Education Briefing */}
       <form
         onSubmit={handleGenerateAiBriefing}
         className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
@@ -486,13 +487,13 @@ export function DailyUpdateView({
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-700/30 bg-emerald-50 px-3 py-1.5 font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
                       >
-                        Read Full News / Source
+                        মূল সংবাদ / বিজ্ঞপ্তি খুলুন
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
                     )}
                     {item.groundingSources && item.groundingSources.length > 0 && (
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500 dark:text-slate-400">
-                        <span className="font-semibold text-slate-700 dark:text-slate-300">Verified Links:</span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">Source Links:</span>
                         {item.groundingSources.map((src, sIdx) => (
                           <a
                             key={sIdx}

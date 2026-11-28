@@ -47,14 +47,15 @@ export interface DailyUpdateItem {
   groundingSources?: GroundingSourceLink[];
 }
 
-export type EducationLevel = 'BCS' | 'Graduate' | 'HSC' | 'SSC / Diploma';
+export type EducationLevel = 'BCS' | 'Graduate' | 'HSC' | 'SSC / Diploma' | 'Not specified';
 export type JobCategory =
   | 'BCS & Cadre'
   | 'Bank'
   | 'Ministry'
   | 'Education'
   | 'Technical & Health'
-  | 'Defence & Law';
+  | 'Defence & Law'
+  | 'Other Govt';
 
 export type JobCircularStatus = 'New Live' | 'Closing Soon' | 'Ongoing Process';
 
@@ -67,6 +68,7 @@ export interface JobCircularItem {
   qualification: string;
   ageLimit: string;
   publishedDate: string;
+  applicationStartDate?: string;
   deadlineDate: string; // YYYY-MM-DD
   circularStatus?: JobCircularStatus;
   category: JobCategory;
