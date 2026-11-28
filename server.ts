@@ -1,0 +1,781 @@
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { GoogleGenAI, Type } from '@google/genai';
+import {
+  fetchGoogleNewsRss,
+  fetchLiveDailyUpdatesFromWeb,
+  fetchLiveGovtJobsFromWeb,
+} from './serverLiveFeeds';
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    throw new Error('GEMINI_API_KEY is not configured in server environment secrets.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function extractErrorMessage(err: unknown): { status: number; message: string } {
+  if (err instanceof Error) {
+    const msg = err.message || 'Unknown Gemini API error';
+    if (msg.includes('GEMINI_API_KEY is not configured')) {
+      return { status: 503, message: msg };
+    }
+    if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+      return { status: 429, message: 'Gemini API rate limit reached. Please retry shortly.' };
+    }
+    if (msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')) {
+      return { status: 400, message: 'Invalid or unauthorized Gemini API key in Settings > Secrets.' };
+    }
+    return { status: 500, message: msg };
+  }
+  return { status: 500, message: 'Unexpected server error.' };
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, hasGeminiKey: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY') });
+  });
+
+  // Live Bangladesh Education & Current Affairs RSS Feed (works with or without GEMINI_API_KEY)
+  app.get('/api/live/daily-updates', async (req, res) => {
+    try {
+      const category = typeof req.query.category === 'string' ? req.query.category : 'All';
+      const topic = typeof req.query.topic === 'string' ? req.query.topic : undefined;
+      const items = await fetchLiveDailyUpdatesFromWeb(
+        category === 'Daily Education' || category === 'Current Affairs' ? category : 'All',
+        topic
+      );
+      res.json({ updates: items, fetchedAt: new Date().toISOString() });
+    } catch {
+      res.status(200).json({ updates: [], fetchedAt: new Date().toISOString() });
+    }
+  });
+
+  // Live Bangladesh Government Job Circulars Feed (works with or without GEMINI_API_KEY)
+  app.get('/api/live/jobs', async (req, res) => {
+    try {
+      const sector = typeof req.query.sector === 'string' ? req.query.sector : undefined;
+      const circulars = await fetchLiveGovtJobsFromWeb(sector);
+      res.json({ circulars, fetchedAt: new Date().toISOString() });
+    } catch {
+      res.status(200).json({ circulars: [], fetchedAt: new Date().toISOString() });
+    }
+  });
+
+  // 1. Subject-Specific AI Voice & Chat Tutor (Per-Subject Context)
+  app.post('/api/gemini/subject-tutor', async (req, res) => {
+    try {
+      const { subjectNameBn, subjectNameEn, subjectNotesSummary, question, history, replyLanguage } =
+        req.body as {
+          subjectNameBn?: string;
+          subjectNameEn?: string;
+          subjectNotesSummary?: string;
+          question?: string;
+          history?: Array<{ role: 'user' | 'model'; text: string }>;
+          replyLanguage?: 'bn' | 'en';
+        };
+
+      if (!question || !question.trim()) {
+        res.status(400).json({ error: 'Please ask a question or speak into the microphone.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      const contextLines = Array.isArray(history)
+        ? history
+            .slice(-8)
+            .map((m) => `${m.role === 'user' ? 'Student' : 'Tutor'}: ${m.text}`)
+            .join('\n')
+        : '';
+
+      const prompt = [
+        `Active Subject: ${subjectNameBn || ''} (${subjectNameEn || 'BCS Subject'})`,
+        subjectNotesSummary ? `Key Syllabus Notes:\n${subjectNotesSummary}` : '',
+        contextLines ? `Previous Subject Discussion:\n${contextLines}` : '',
+        `Student Question: ${question.trim()}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const langInstruction =
+        replyLanguage === 'en'
+          ? 'Reply primarily in clear, natural English suitable for voice read-aloud and chat.'
+          : 'Reply naturally in conversational Bangla Unicode (mixed with standard English exam terms where appropriate) so it is easy to read and sounds natural when spoken aloud.';
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction: `You are BCS Man's dedicated AI Tutor for "${subjectNameEn || 'BCS'} (${subjectNameBn || ''})". Stay focused on this specific subject across 10th–46th BCS, Primary Assistant Teacher, and NTRCA exams. ${langInstruction} Keep answers concise (3–5 sentences or crisp bullet points), give 1 memory shortcut or previous exam tip, and avoid markdown symbols like ** or ## so text reads cleanly when spoken aloud.`,
+        },
+      });
+
+      res.json({ answer: response.text ?? 'Unable to generate a response.' });
+    } catch (err) {
+      const { status, message } = extractErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // 2. General AI Doubt Solver (Bangla + English BCS Tutor)
+  app.post('/api/gemini/doubt-solver', async (req, res) => {
+    try {
+      const { question, subject, history } = req.body as {
+        question?: string;
+        subject?: string;
+        history?: Array<{ role: 'user' | 'model'; text: string }>;
+      };
+
+      if (!question || !question.trim()) {
+        res.status(400).json({ error: 'Please enter a question to solve.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      const contextLines = Array.isArray(history)
+        ? history
+            .slice(-6)
+            .map((m) => `${m.role === 'user' ? 'Aspirant' : 'Mentor'}: ${m.text}`)
+            .join('\n')
+        : '';
+
+      const prompt = [
+        subject ? `Subject Focus: ${subject}` : '',
+        contextLines ? `Recent Conversation:\n${contextLines}` : '',
+        `Current Question: ${question.trim()}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are BCS Man Mentor, an expert BCS, Primary Teacher & NTRCA tutor. Answer clearly in fluent Bangla (Unicode) mixed with standard English technical terms when helpful. Provide: (1) Direct Answer, (2) Short Exam Shortcut / Mnemonic, and (3) A 1-line exam takeaway.',
+        },
+      });
+
+      res.json({ answer: response.text ?? 'Unable to generate an answer.' });
+    } catch (err) {
+      const { status, message } = extractErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // 3. Smart Error Log: Generate Targeted Revision Quiz from Mistakes
+  app.post('/api/gemini/mistake-quiz', async (req, res) => {
+    try {
+      const { mistakes } = req.body as {
+        mistakes?: Array<{ subject: string; question: string; explanation: string }>;
+      };
+
+      if (!Array.isArray(mistakes) || mistakes.length === 0) {
+        res.status(400).json({ error: 'At least one logged mistake is required to generate a revision quiz.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      const summary = mistakes
+        .slice(0, 5)
+        .map((m, idx) => `${idx + 1}. [${m.subject}] ${m.question} (Concept: ${m.explanation})`)
+        .join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Generate 4 targeted BCS/Primary/NTRCA revision MCQs (new variations testing the exact same underlying concepts) based on these aspirant mistakes:\n${summary}`,
+        config: {
+          systemInstruction:
+            'Generate 4 high-yield BCS Preliminary MCQs in Bangla Unicode testing the weak concepts listed. Each must have 4 options, 0-based correctIndex, subject, and clear Bangla explanation.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    subject: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['subject', 'question', 'options', 'correctIndex', 'explanation'],
+                },
+              },
+            },
+            required: ['questions'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{"questions":[]}').trim());
+      res.json(parsed);
+    } catch (err) {
+      const { status, message } = extractErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // 4. AI + Live RSS Daily Update & Daily Education Briefing Generator
+  app.post('/api/gemini/daily-update', async (req, res) => {
+    try {
+      const { focusTopic, categoryType, rawNewsText } = req.body as {
+        focusTopic?: string;
+        categoryType?: 'Current Affairs' | 'Daily Education';
+        rawNewsText?: string;
+      };
+
+      const mode = categoryType === 'Daily Education' ? 'Daily Education' : 'Current Affairs';
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const hasKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
+
+      // If GEMINI_API_KEY is not configured, return live RSS-structured briefing immediately
+      if (!hasKey && !rawNewsText?.trim()) {
+        const liveItems = await fetchLiveDailyUpdatesFromWeb(mode, focusTopic);
+        if (liveItems.length > 0) {
+          res.json(liveItems[0]);
+          return;
+        }
+      }
+
+      // Always fetch live BD news RSS first so real links & current events are guaranteed alongside Gemini
+      const rssQuery = focusTopic?.trim()
+        ? `${focusTopic.trim()} বাংলাদেশ`
+        : mode === 'Daily Education'
+          ? 'বাংলাদেশ শিক্ষা বিসিএস এনটিআরসিএ প্রাথমিক শিক্ষক'
+          : 'বাংলাদেশ অর্থনীতি আন্তর্জাতিক সংবাদ';
+      const rssEntries = rawNewsText?.trim() ? [] : await fetchGoogleNewsRss(rssQuery, 'bn', 5);
+      const rssSources = rssEntries.slice(0, 4).map((e) => ({
+        title: `${e.sourceName}: ${e.title.slice(0, 58)}`,
+        uri: e.link,
+      }));
+
+      const ai = getGeminiClient();
+      let groundedContext = rawNewsText?.trim() || '';
+      let groundingSources: Array<{ title: string; uri: string }> = [...rssSources];
+
+      if (!groundedContext) {
+        const rssDigest = rssEntries.map((e) => `- ${e.title} (${e.sourceName}, ${e.pubDateIso})`).join('\n');
+        const searchPrompt =
+          mode === 'Daily Education'
+            ? `Search recent verified Bangladesh education news, BPSC, DPE Primary, NTRCA, UGC, or NCTB updates as of ${todayIso}${focusTopic?.trim() ? ` focusing on: ${focusTopic.trim()}` : ''}.\nRecent headlines:\n${rssDigest}`
+            : `Search recent verified Bangladesh national affairs, economy, or major international current affairs relevant to BCS/Govt job exams as of ${todayIso}${focusTopic?.trim() ? ` focusing on: ${focusTopic.trim()}` : ''}.\nRecent headlines:\n${rssDigest}`;
+
+        try {
+          const searchResp = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: searchPrompt,
+            config: { tools: [{ googleSearch: {} }] },
+          });
+          groundedContext = searchResp.text ?? rssDigest;
+          const chunks = searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+          const geminiLinks = chunks
+            .map((c) => c.web)
+            .filter((w): w is { uri: string; title?: string } => Boolean(w?.uri))
+            .slice(0, 4)
+            .map((w) => ({ title: w.title || 'Verified Source', uri: w.uri }));
+          if (geminiLinks.length > 0) {
+            groundingSources = [...geminiLinks, ...rssSources].slice(0, 5);
+          }
+        } catch {
+          groundedContext = rssDigest;
+        }
+      }
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Convert ONLY these verified facts (date: ${todayIso}, category: ${mode}) into a structured BCS Man study briefing. Do NOT invent unverified numbers or outdated events:\n\n${groundedContext}`,
+        config: {
+          systemInstruction:
+            'You are BCS Man Editorial AI. Return a crisp, strictly factual BCS/Govt job study briefing in Bangla Unicode (with English subtitle), 3–4 bullet summaryPoints, 2–3 syllabusTags (choose from Education, BangladeshAffairs, International, Economy, Constitution, ScienceTech, Environment), and 2 exam-grade MCQs with 4 options each and Bangla explanations.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              titleBn: { type: Type.STRING },
+              titleEn: { type: Type.STRING },
+              source: { type: Type.STRING },
+              readMinutes: { type: Type.INTEGER },
+              summaryPoints: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              syllabusTags: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              practiceMcqs: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    subject: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['subject', 'question', 'options', 'correctIndex', 'explanation'],
+                },
+              },
+            },
+            required: ['titleBn', 'titleEn', 'source', 'readMinutes', 'summaryPoints', 'syllabusTags', 'practiceMcqs'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      res.json({
+        ...parsed,
+        id: `du-ai-${Date.now()}`,
+        date: todayIso,
+        categoryType: mode,
+        sourceUrl: groundingSources[0]?.uri,
+        groundingSources,
+      });
+    } catch (err) {
+      // Graceful fallback to live BD RSS if Gemini fails/rate-limits
+      try {
+        const { focusTopic, categoryType } = req.body as { focusTopic?: string; categoryType?: 'Current Affairs' | 'Daily Education' };
+        const liveItems = await fetchLiveDailyUpdatesFromWeb(categoryType === 'Daily Education' ? 'Daily Education' : 'Current Affairs', focusTopic);
+        if (liveItems.length > 0) {
+          res.json(liveItems[0]);
+          return;
+        }
+      } catch {
+        // fall through to error
+      }
+      const { status, message } = extractErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // 5. AI + Live RSS Government Job Circular Generator & Raw Notice Parser
+  app.post('/api/gemini/daily-jobs', async (req, res) => {
+    try {
+      const { sectorFocus, rawCircularText } = req.body as {
+        sectorFocus?: string;
+        rawCircularText?: string;
+      };
+
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const defaultDeadline = new Date(Date.now() + 18 * 86400000).toISOString().slice(0, 10);
+      const hasKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
+
+      if (!hasKey && !rawCircularText?.trim()) {
+        const liveJobs = await fetchLiveGovtJobsFromWeb(sectorFocus);
+        if (liveJobs.length > 0) {
+          res.json({ circulars: liveJobs });
+          return;
+        }
+      }
+
+      const ai = getGeminiClient();
+
+      const payScaleRule = `
+CRITICAL BANGLADESH NATIONAL PAY SCALE 2015 ACCURACY RULES (DO NOT GUESS SALARY RANGES):
+- Grade 9: ২২,০০০–৫৩,০৬০ টাকা (e.g., BCS Cadre, Asst Director, Bank Senior Officer, College Lecturer)
+- Grade 10: ১৬,০০০–৩৮,৬৪০ টাকা (e.g., Sub-Asst Engineer, Bank Officer General/Cash, Police SI, School Asst Teacher w/ B.Ed)
+- Grade 11: ১২,৫০০–৩০,২৩০ টাকা (e.g., Medical Technologist, NTRCA School Asst Teacher initial)
+- Grade 12: ১১,৩০০–২৭,৩০০ টাকা
+- Grade 13: ১১,০০০–২৬,৫৯০ টাকা (e.g., Primary Assistant Teacher, Food Sub-Inspector, Computer Operator)
+- Grade 14: ১০,২০০–২৪,৬৮০ টাকা
+- Grade 15: ৯,৭০০–২৩,৪৯০ টাকা (e.g., Railway ASM)
+- Grade 16: ৯,৩০০–২২,৪৯০ টাকা (e.g., Office Assistant cum Computer Typist, Health Assistant, Work Assistant)
+- Grade 18: ৮,৮০০–২১,৩১০ টাকা (e.g., Pointsman)
+- Grade 20: ৮,২৫০–২০,০১০ টাকা (e.g., Office Sahayak)
+- General Govt Job Max Age Limit (effective late 2024+): ৩২ বছর (32 years); NTRCA: ৩৫ বছর.
+- ONLY include active/live circulars whose application deadline is >= ${todayIso} (do NOT show expired/old circulars as new).`;
+
+      let groundedContext = rawCircularText?.trim() || '';
+      const jobRssQuery =
+        sectorFocus && sectorFocus !== 'All' && !sectorFocus.startsWith('All Govt')
+          ? `${sectorFocus} সরকারি চাকরি নিয়োগ বিজ্ঞপ্তি বাংলাদেশ`
+          : 'সরকারি চাকরি নিয়োগ বিজ্ঞপ্তি বাংলাদেশ OR বিসিএস OR মন্ত্রণালয় OR পানি উন্নয়ন বোর্ড';
+      const rssJobs = rawCircularText?.trim() ? [] : await fetchGoogleNewsRss(jobRssQuery, 'bn', 6);
+      let groundingSources: Array<{ title: string; uri: string }> = rssJobs.slice(0, 4).map((e) => ({
+        title: `${e.sourceName}: ${e.title.slice(0, 55)}`,
+        uri: e.link,
+      }));
+
+      if (!groundedContext) {
+        const rssDigest = rssJobs.map((e) => `- ${e.title} (${e.sourceName}, ${e.pubDateIso})`).join('\n');
+        try {
+          const searchResp = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Search currently active/live Bangladesh government job circulars open for application on or after ${todayIso} (sector: "${sectorFocus?.trim() || 'All Govt Ministries, BPSC, Bank, Primary, NTRCA'}") from official portals like alljobs.teletalk.com.bd, bpsc.gov.bd, erecruitment.bb.org.bd, dpe.gov.bd, ntrca.gov.bd.\nLive headlines:\n${rssDigest}`,
+            config: {
+              tools: [{ googleSearch: {} }],
+            },
+          });
+          groundedContext = searchResp.text ?? rssDigest;
+          const chunks = searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+          const geminiLinks = chunks
+            .map((c) => c.web)
+            .filter((w): w is { uri: string; title?: string } => Boolean(w?.uri))
+            .slice(0, 4)
+            .map((w) => ({ title: w.title || 'Official Circular Source', uri: w.uri }));
+          if (geminiLinks.length > 0) {
+            groundingSources = [...geminiLinks, ...groundingSources].slice(0, 5);
+          }
+        } catch {
+          groundedContext = rssDigest;
+        }
+      }
+
+      const prompt = rawCircularText?.trim()
+        ? `Parse this raw Bangladesh government job notice into 1 structured circular object (today is ${todayIso}, fallback deadline ${defaultDeadline}). Verify salary grades strictly:\n${payScaleRule}\n\nNotice Text:\n${rawCircularText.trim()}`
+        : `Using these verified live search notes as of ${todayIso}, return 2 currently active Bangladesh government job circulars with deadlineDate >= ${todayIso}. Strict salary & age rules:\n${payScaleRule}\n\nSearch Findings:\n${groundedContext}`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are BCS Man Recruitment AI. Return verified active Bangladesh government job circulars in Bangla Unicode with official Teletalk or Bangladesh Bank URLs. category must be one of: "BCS & Cadre", "Bank", "Ministry", "Education", "Technical & Health", "Defence & Law". educationLevel must be one of: "BCS", "Graduate", "HSC", "SSC / Diploma". circularStatus must be one of: "New Live", "Closing Soon", "Ongoing Process".',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              circulars: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    organization: { type: Type.STRING },
+                    postName: { type: Type.STRING },
+                    vacancies: { type: Type.STRING },
+                    salaryScale: { type: Type.STRING },
+                    qualification: { type: Type.STRING },
+                    ageLimit: { type: Type.STRING },
+                    deadlineDate: { type: Type.STRING },
+                    circularStatus: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    educationLevel: { type: Type.STRING },
+                    applyUrl: { type: Type.STRING },
+                    circularCode: { type: Type.STRING },
+                    circularSummary: { type: Type.STRING },
+                    requirementsBullets: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    feeInfo: { type: Type.STRING },
+                  },
+                  required: [
+                    'organization',
+                    'postName',
+                    'vacancies',
+                    'salaryScale',
+                    'qualification',
+                    'ageLimit',
+                    'deadlineDate',
+                    'circularStatus',
+                    'category',
+                    'educationLevel',
+                    'applyUrl',
+                    'circularCode',
+                    'circularSummary',
+                    'requirementsBullets',
+                    'feeInfo',
+                  ],
+                },
+              },
+            },
+            required: ['circulars'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{"circulars":[]}').trim());
+      const normalized = (parsed.circulars || []).map((c: Record<string, unknown>, idx: number) => ({
+        ...c,
+        id: `job-ai-${Date.now()}-${idx}`,
+        publishedDate: todayIso,
+        circularUrl: groundingSources[idx]?.uri ?? groundingSources[0]?.uri ?? String(c.applyUrl || ''),
+        groundingSources,
+      }));
+      res.json({ circulars: normalized });
+    } catch (err) {
+      try {
+        const { sectorFocus } = req.body as { sectorFocus?: string };
+        const liveJobs = await fetchLiveGovtJobsFromWeb(sectorFocus);
+        if (liveJobs.length > 0) {
+          res.json({ circulars: liveJobs });
+          return;
+        }
+      } catch {
+        // fall through
+      }
+      const { status, message } = extractErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // 6. AI Unlimited Mock & Subject/PDF Quiz Generator (10th-46th BCS, Primary, NTRCA, Bank, PDF Chapters)
+  app.post('/api/gemini/generate-quiz', async (req, res) => {
+    try {
+      const { subjectId, subjectName, examTrack, count, pdfTitle, pdfContext } = req.body as {
+        subjectId?: string;
+        subjectName?: string;
+        examTrack?: string;
+        count?: number;
+        pdfTitle?: string;
+        pdfContext?: string;
+      };
+
+      const targetCount = Math.min(20, Math.max(5, Number(count) || 10));
+      const ai = getGeminiClient();
+
+      const prompt = pdfTitle
+        ? `Generate ${targetCount} high-yield competitive exam MCQs specifically based on the study PDF book "${pdfTitle}" (${subjectName || 'BCS Subject'}).\nStudy Context:\n${pdfContext || ''}\nReturn accurate MCQs in Bangla Unicode (or English for English subject) with 4 options, 0-based correctIndex, and concise Bangla explanation.`
+        : `Generate ${targetCount} high-yield competitive exam MCQs for Bangladesh "${examTrack || 'BCS, Primary & NTRCA'}" covering "${subjectName || 'All 9 Core BCS Subjects'}". Return realistic exam-level questions in Bangla Unicode (and English for English subject) with 4 options, 0-based correctIndex, and concise explanation.`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are BCS Man Exam Setter. Create accurate, authentic BCS Preliminary, Primary Teacher & NTRCA MCQs. Each question must have 4 options, 0-based correctIndex, subject, examLabel (e.g., "AI PDF Quiz", "AI BCS Mock", "AI Primary Set"), and clear explanation.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    subject: { type: Type.STRING },
+                    examLabel: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['subject', 'examLabel', 'question', 'options', 'correctIndex', 'explanation'],
+                },
+              },
+            },
+            required: ['questions'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{"questions":[]}').trim());
+      const mapped = (parsed.questions || []).map((q: Record<string, unknown>, idx: number) => ({
+        ...q,
+        id: `ai-q-${Date.now()}-${idx}`,
+        subjectId: subjectId && subjectId !== 'All' ? subjectId : undefined,
+        examTrack: examTrack && examTrack !== 'All' ? examTrack : 'BCS',
+      }));
+      res.json({ questions: mapped });
+    } catch (err) {
+      const { status, message } = extractErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // 7. Search Online & Fetch Previous Years' Exam Questions with Answers + Grounding Links
+  app.post('/api/gemini/online-past-questions', async (req, res) => {
+    try {
+      const { examTrack, examQuery, subjectId, subjectName, existingQuestions } = req.body as {
+        examTrack?: string;
+        examQuery?: string;
+        subjectId?: string;
+        subjectName?: string;
+        existingQuestions?: string[];
+      };
+
+      const targetQuery =
+        (examQuery || '').trim() ||
+        (examTrack && examTrack !== 'All'
+          ? `${examTrack} previous year preliminary questions`
+          : '46th BCS 45th BCS Primary Teacher NTRCA previous year MCQ');
+
+      const ai = getGeminiClient();
+      let groundedNotes = '';
+      let sourceLinks: Array<{ title: string; uri: string }> = [];
+
+      try {
+        const searchResp = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `Search authentic previous years' Bangladesh competitive exam MCQ questions WITH verified correct answers and short Bangla explanations matching: "${targetQuery}"${
+            subjectName && subjectName !== 'All' ? ` (Subject focus: ${subjectName})` : ''
+          }. Include authentic questions from 10th–46th BCS Preliminary, DPE Primary Assistant Teacher, NTRCA, Bangladesh Bank or PSC Non-Cadre archives.`,
+          config: {
+            tools: [{ googleSearch: {} }],
+          },
+        });
+        groundedNotes = searchResp.text ?? '';
+        const chunks = searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+        sourceLinks = chunks
+          .map((c) => c.web)
+          .filter((w): w is { uri: string; title?: string } => Boolean(w?.uri))
+          .slice(0, 5)
+          .map((w) => ({ title: w.title || 'Online Question Archive', uri: w.uri }));
+      } catch {
+        // Proceed with model recall if Google Search grounding tool times out
+      }
+
+      if (sourceLinks.length === 0) {
+        const rssFallback = await fetchGoogleNewsRss(`${targetQuery} বাংলাদেশ প্রশ্ন সমাধান`, 'bn', 3);
+        sourceLinks = rssFallback.map((e) => ({
+          title: `${e.sourceName}: ${e.title.slice(0, 50)}`,
+          uri: e.link,
+        }));
+      }
+
+      const avoidList = Array.isArray(existingQuestions)
+        ? existingQuestions.slice(0, 25).join('\n- ')
+        : '';
+
+      const prompt = [
+        `Compile 8 authentic previous-year Bangladesh recruitment exam MCQ questions with verified answers and detailed Bangla explanations for: "${targetQuery}".`,
+        subjectName && subjectName !== 'All' ? `Subject focus: ${subjectName}.` : 'Cover core BCS subjects (Bangla, English, Bangladesh Affairs, International Affairs, Science, Math, Computer IT, Geography, Ethics).',
+        groundedNotes ? `Verified Online Findings:\n${groundedNotes}` : '',
+        avoidList ? `Do NOT repeat any of these already-saved questions:\n- ${avoidList}` : '',
+        'Rules: (1) examTrack must be one of "BCS", "Primary", "NTRCA", "Bank & Govt". (2) subjectId must be one of "bangla", "english", "bd-affairs", "intl-affairs", "geography", "science", "computer-it", "mental-ability", "ethics". (3) bcsBatch must accurately state the real exam/year (e.g., "46th BCS", "44th BCS", "37th BCS", "Primary 2023", "18th NTRCA", "BB AD 2023"). (4) Exactly 4 options and 0-based correctIndex (0..3).',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are BCS Man Past Exam Archivist. Only output real, historically accurate BCS, Primary, NTRCA, and Bangladesh Bank past questions with verified answers and crisp Bangla Unicode explanations.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    bcsBatch: { type: Type.STRING },
+                    examTrack: { type: Type.STRING },
+                    subjectId: { type: Type.STRING },
+                    subjectName: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: [
+                    'bcsBatch',
+                    'examTrack',
+                    'subjectId',
+                    'subjectName',
+                    'question',
+                    'options',
+                    'correctIndex',
+                    'explanation',
+                  ],
+                },
+              },
+            },
+            required: ['questions'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{"questions":[]}').trim());
+      const validTracks = new Set(['BCS', 'Primary', 'NTRCA', 'Bank & Govt']);
+      const validSubjectIds = new Set([
+        'bangla',
+        'english',
+        'bd-affairs',
+        'intl-affairs',
+        'geography',
+        'science',
+        'computer-it',
+        'mental-ability',
+        'ethics',
+      ]);
+
+      const mapped = (parsed.questions || [])
+        .filter((q: Record<string, unknown>) => Array.isArray(q.options) && q.options.length === 4)
+        .map((q: Record<string, unknown>, idx: number) => ({
+          id: `qb-online-${Date.now()}-${idx}`,
+          bcsBatch: String(q.bcsBatch || 'BCS Archive'),
+          examTrack: validTracks.has(String(q.examTrack)) ? String(q.examTrack) : 'BCS',
+          subjectId:
+            subjectId && validSubjectIds.has(subjectId)
+              ? subjectId
+              : validSubjectIds.has(String(q.subjectId))
+                ? String(q.subjectId)
+                : 'bd-affairs',
+          subjectName: String(q.subjectName || subjectName || 'General'),
+          question: String(q.question || ''),
+          options: (q.options as unknown[]).map((o) => String(o)).slice(0, 4),
+          correctIndex: Math.min(3, Math.max(0, Number(q.correctIndex) || 0)),
+          explanation: String(q.explanation || ''),
+          sourceLinks,
+        }));
+
+      res.json({ questions: mapped, sourceLinks });
+    } catch (err) {
+      const { status, message } = extractErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`BCS Man server running at http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

@@ -1,0 +1,6 @@
+{
+  "name": "BCS Man",
+  "description": "AI-powered BCS, Primary & NTRCA Government Job preparation platform with Daily Updates, Job Circulars, Subject AI Voice & Chat Tutor, Question Bank, and Mock Tests.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
