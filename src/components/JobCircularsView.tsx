@@ -56,7 +56,7 @@ export function JobCircularsView({
   const [showPayScaleRef, setShowPayScaleRef] = useState(false);
   const [activePdfJob, setActivePdfJob] = useState<JobCircularItem | null>(null);
 
-  // AI Govt Job Generator / Raw Notice Parser
+  // Official feed refresh / pasted notice review
   const [aiSector, setAiSector] = useState('All Govt Ministries, Bank, Primary & NTRCA');
   const [showNoticeParser, setShowNoticeParser] = useState(false);
   const [rawNoticeText, setRawNoticeText] = useState('');
@@ -116,13 +116,13 @@ export function JobCircularsView({
       <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between dark:border-slate-800">
         <div>
           <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-            AI-Parsed All Bangladesh Government Recruitment Feed
+            Official Teletalk Live Government Recruitment Feed
           </p>
           <h1 className="mt-1 font-bangla text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white">
-            সকল সরকারি চাকরির খবর (AI Govt Job Circulars)
+            সকল সরকারি চাকরির খবর (Official Govt Job Circulars)
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-600 dark:text-slate-300">
-            Active circulars across BPSC, Primary (DPE), NTRCA, Bangladesh Bank, Ministries, Railway, Health, LGED &amp; Police with live deadline countdowns and direct Teletalk apply links.
+            Only dated notices found in Teletalk's official live-job list are shown. Salary, age, vacancies and eligibility are left unfilled unless the original circular confirms them.
           </p>
         </div>
 
@@ -195,7 +195,7 @@ export function JobCircularsView({
         </section>
       )}
 
-      {/* AI Govt Job Generator & Optional Raw Parser */}
+      {/* Official Teletalk Feed & Optional Notice Parser */}
       <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <label htmlFor="ai-job-sector" className="sr-only">
@@ -223,7 +223,7 @@ export function JobCircularsView({
             className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0 dark:bg-emerald-600 dark:hover:bg-emerald-500"
           >
             {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            Fetch Live Govt Jobs &amp; Links
+            Refresh Official Live Jobs
           </button>
         </div>
 
@@ -404,7 +404,7 @@ export function JobCircularsView({
 
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                     <span>
-                      Published: <span className="font-mono font-medium text-slate-700 dark:text-slate-300">{job.publishedDate}</span>
+                      {job.applicationStartDate ? <>Application starts: <span className="font-mono font-medium text-slate-700 dark:text-slate-300">{job.applicationStartDate}</span></> : job.publishedDate ? <>Published: <span className="font-mono font-medium text-slate-700 dark:text-slate-300">{job.publishedDate}</span></> : 'Date published by source not specified'}
                     </span>
                     <span
                       className={`font-semibold ${
