@@ -23,12 +23,23 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [apiServer, setApiServer] = useState(() => getApiBaseUrl());
+  const [savingServer, setSavingServer] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
+    setApiServer(getApiBaseUrl());
     setChecking(true);
     setError(null);
+    if (Capacitor.isNativePlatform() && !getApiBaseUrl()) {
+      setConnected(false);
+      setManagedBy(null);
+      setEditing(true);
+      setError('Android app-এর Gemini ও live updates চালাতে আগে HTTPS API Server URL সেট করুন। Offline PDF ও saved quiz এই URL ছাড়াই চলবে।');
+      setChecking(false);
+      return () => { active = false; };
+    }
     setNotice(null);
     apiFetch('/api/settings/gemini-key', { cache: 'no-store' })
       .then(async (response) => {
@@ -56,6 +67,26 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
       setEditing(false);
     }
   }, [open]);
+
+  const saveApiServer = async () => {
+    setSavingServer(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setApiBaseUrl(apiServer);
+      const response = await apiFetch('/api/settings/gemini-key', { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'API server response পাওয়া যায়নি।');
+      setConnected(Boolean(data.connected));
+      setManagedBy(data.managedBy ?? null);
+      setEditing(!data.connected);
+      setNotice('API server address saved on this device.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'API server-এ সংযোগ করা যায়নি।');
+    } finally {
+      setSavingServer(false);
+    }
+  };
 
   const connect = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -124,6 +155,27 @@ export function GeminiApiSettings({ open, onClose }: GeminiApiSettingsProps) {
           </div>
           <button type="button" onClick={onClose} aria-label="Close settings" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="h-4 w-4" /></button>
         </header>
+
+        {Capacitor.isNativePlatform() && (
+          <div className="mt-5 rounded-xl border border-slate-200 bg-white/70 p-3 dark:border-slate-800 dark:bg-slate-950/50">
+            <label htmlFor="bcs-api-server" className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Android API Server URL</label>
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+              <input
+                id="bcs-api-server"
+                type="url"
+                inputMode="url"
+                value={apiServer}
+                onChange={(event) => setApiServer(event.target.value)}
+                placeholder="https://your-bcs-man-api.onrender.com"
+                className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+              <button type="button" disabled={savingServer || !apiServer.trim()} onClick={() => void saveApiServer()} className="min-h-10 shrink-0 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900">
+                {savingServer ? 'Checking…' : 'Save server'}
+              </button>
+            </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">HTTPS-এ চালু থাকা BCS Man Node API server-এর URL দিন। এই address শুধু এই ডিভাইসে সেভ থাকবে; API key HttpOnly cookie-তে থাকবে।</p>
+          </div>
+        )}
 
         {checking ? (
           <div className="flex items-center gap-2 py-8 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Checking connection…</div>
